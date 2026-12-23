@@ -21,9 +21,10 @@ export function WorldMap({ data }: { data: SpotConditions[] }) {
       const L = (await import("leaflet")).default;
       if (cancelled || !ref.current) return;
       map = L.map(ref.current, { worldCopyJump: true, scrollWheelZoom: false, zoomControl: true }).setView([25, -40], 2);
-      L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/">CARTO</a>',
-        maxZoom: 12,
+      // Esri basemap: works without an API key (CARTO now answers keyless requests with an "API key required" tile).
+      L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}", {
+        attribution: "Tiles &copy; Esri &mdash; Esri, HERE, Garmin, &copy; OpenStreetMap contributors",
+        maxZoom: 16,
       }).addTo(map);
       for (const c of data) {
         const best = c.days.reduce<SpotConditions["days"][number] | null>(
