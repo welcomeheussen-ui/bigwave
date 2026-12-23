@@ -2,7 +2,7 @@
 
 export function createAudio() {
   let ctx = null;
-  let master, roarGain, roarFilter, rumbleGain;
+  let master, roarGain, roarFilter, rumbleGain, engOsc, engOsc2, engGain, engFilter;
   let muted = false;
 
   function noiseBuffer(c) {
@@ -53,6 +53,52 @@ export function createAudio() {
     rumbleGain.gain.value = 0.2;
     src2.connect(lp).connect(rumbleGain).connect(master);
     src2.start();
+
+    // Jetski-Motor: zwei verstimmte Sägezähne durch einen Tiefpass
+    engOsc = ctx.createOscillator();
+    engOsc.type = 'sawtooth';
+    engOsc.frequency.value = 60;
+    engOsc2 = ctx.createOscillator();
+    engOsc2.type = 'square';
+    engOsc2.frequency.value = 61.5;
+    engFilter = ctx.createBiquadFilter();
+    engFilter.type = 'lowpass';
+    engFilter.frequency.value = 500;
+    engGain = ctx.createGain();
+    engGain.gain.value = 0;
+    engOsc.connect(engFilter);
+    engOsc2.connect(engFilter);
+    engFilter.connect(engGain).connect(master);
+    engOsc.start();
+    engOsc2.start();
+  }
+
+  // Jetski-Motor: on (0..1 Lautstärke), rpm 0..1
+  function engine(on, rpm) {
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    engGain.gain.setTargetAtTime(on * 0.07, t, 0.15);
+    const f = 55 + rpm * 95;
+    engOsc.frequency.setTargetAtTime(f, t, 0.1);
+    engOsc2.frequency.setTargetAtTime(f * 1.02, t, 0.1);
+    engFilter.frequency.setTargetAtTime(350 + rpm * 1200, t, 0.1);
+  }
+
+  // kurzer Erfolgs-Ton (z. B. Combo, Rettung)
+  function ding(pitch = 1) {
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(660 * pitch, t);
+    o.frequency.exponentialRampToValueAtTime(990 * pitch, t + 0.12);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.12, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.35);
+    o.connect(g).connect(master);
+    o.start(t);
+    o.stop(t + 0.4);
   }
 
   // speed 0..1, curl 0..1 (Nähe zur brechenden Lippe)
@@ -80,5 +126,5 @@ export function createAudio() {
     return muted;
   }
 
-  return { start, update, crash, toggleMute, get muted() { return muted; } };
+  return { start, update, crash, engine, ding, toggleMute, get muted() { return muted; } };
 }

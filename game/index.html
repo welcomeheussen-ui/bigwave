@@ -65,6 +65,27 @@
     .tbtn.big { width: 96px; height: 96px; font-size: 17px; background: rgba(255,106,26,.55); }
     .tbtn.small { font-size: 14px; }
     .tbtn.active { background: rgba(255,255,255,.35); }
+    #c-combo.hot { background: rgba(255,106,26,.8); }
+    #c-combo.hot b { color: #fff; }
+    #progress { position: absolute; left: 50%; transform: translateX(-50%); top: max(14px, env(safe-area-inset-top)); width: min(300px, 28vw); }
+    #progress .track { position: relative; height: 8px; margin-top: 18px; border-radius: 4px; background: rgba(255,255,255,.28); }
+    #progress .curl { position: absolute; top: -3px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: #fff; box-shadow: 0 0 10px #9ff3ff; }
+    #progress .me { position: absolute; top: -20px; margin-left: -11px; font-size: 20px; }
+    #progress .goal { position: absolute; right: -6px; top: 12px; font-size: 11px; opacity: .85; }
+    #toasts { position: absolute; left: max(14px, env(safe-area-inset-left)); top: 96px; display: flex; flex-direction: column; gap: 6px; }
+    .toast { background: rgba(255,106,26,.88); color: #fff; font-weight: 800; padding: 6px 12px; border-radius: 9px; font-size: 16px; animation: toastIn 1.9s ease forwards; width: max-content; }
+    .toast.dim { background: rgba(8,24,36,.7); font-weight: 600; }
+    .toast.warn { background: rgba(255,77,79,.9); }
+    @keyframes toastIn { 0% { opacity: 0; transform: translateX(-20px) scale(.9); } 10% { opacity: 1; transform: none; } 80% { opacity: 1; } 100% { opacity: 0; transform: translateY(-8px); } }
+    #rescue { position: absolute; right: max(14px, env(safe-area-inset-right)); top: 70px; background: var(--panel); border-radius: 14px; padding: 12px 16px; width: 250px; }
+    #rescue .r-title { font-weight: 800; margin-bottom: 6px; }
+    #rescue .r-row { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; }
+    #rescue .r-row b { font-size: 18px; font-variant-numeric: tabular-nums; }
+    #rescue .r-hint { font-size: 12px; opacity: .75; margin-top: 6px; }
+    #rescue.urgent { background: rgba(160, 20, 20, .8); }
+    #fade { position: fixed; inset: 0; background: #f2f7fa; opacity: 0; pointer-events: none; }
+    @media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
+    @media (max-width: 640px) { #progress { top: 120px; width: 60vw; } #toasts { top: 170px; } #rescue { top: 118px; right: 12px; width: 165px; padding: 6px 10px; } #rescue .r-row span, #rescue .r-row b { white-space: nowrap; } #rescue .r-row b { font-size: 15px; } body.jet #center { top: 30%; } #rescue .r-hint, #rescue .r-title { display: none; } #rescue .r-row { font-size: 12px; } }
     @media (max-width: 640px) { #stats { max-width: calc(100% - 150px); } .iconbtn .lbl { display: none; } }
     @media (max-width: 520px) { .results { grid-template-columns: repeat(2, 1fr); } .chip { min-width: 70px; padding: 5px 9px; } .chip b { font-size: 17px; } }
     @media (prefers-reduced-motion: reduce) { #danger { transition: none; } }
@@ -78,6 +99,17 @@
       <div class="chip"><small>Welle</small><b id="h-wave">–</b></div>
       <div class="chip"><small>Speed</small><b id="h-speed">0</b> <small style="display:inline">km/h</small></div>
       <div class="chip"><small>Punkte</small><b id="h-score">0</b></div>
+      <div class="chip" id="c-combo"><small>Combo</small><b id="h-combo">×1</b></div>
+    </div>
+    <div id="progress" class="hidden" aria-hidden="true">
+      <div class="track"><div class="curl" id="p-curl"></div><div class="me" id="p-surfer">🏄</div><div class="goal">Kanal</div></div>
+    </div>
+    <div id="toasts"></div>
+    <div id="rescue" class="hidden">
+      <div class="r-title">🚤 Rettung</div>
+      <div class="r-row"><span>Nächste Welle</span><b><span id="rescue-time">0</span> s</b></div>
+      <div class="r-row"><span>Abstand</span><b><span id="rescue-dist">0</span> m</b></div>
+      <div class="r-hint">Fahr zur orangen Markierung und brems zum Aufsammeln ab.</div>
     </div>
     <div id="danger"></div>
     <div id="barrel" class="hidden">BARREL ×3</div>
@@ -94,6 +126,7 @@
       <div class="legend"><span>zu früh</span><span>gut</span><span>perfekt</span><span>spät</span></div>
     </div>
   </div>
+  <div id="fade" aria-hidden="true"></div>
   <div id="topright" class="hidden">
     <button class="iconbtn" id="b-cam" title="Kamera wechseln (C)">🎥<span class="lbl"> Kamera</span></button>
     <button class="iconbtn" id="b-mute" title="Ton an/aus (M)">🔊</button>
@@ -126,6 +159,8 @@
         <span><kbd>Leertaste</kbd></span><span>Seil loslassen · in der Luft: 360°-Spin</span>
         <span><kbd>Shift</kbd></span><span>Ducken: mehr Speed, weniger Lenkung</span>
         <span><kbd>C</kbd> <kbd>M</kbd> <kbd>P</kbd></span><span>Kamera · Ton · Pause</span>
+        <span>🚤</span><span>Nach einem Sturz: Rette den Surfer mit dem Jetski, bevor die nächste Welle kommt (<kbd>←</kbd><kbd>→</kbd> lenken, <kbd>↑</kbd> Gas, <kbd>↓</kbd> Bremse)</span>
+        <span>🔥</span><span>Snaps, Barrels, Airs und Curl-Riding erhöhen die Combo bis ×5</span>
         <span>📱</span><span>Auf dem Handy: Buttons unten links und rechts</span>
       </div>
     </div>

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { C, smooth, localH, frontWidth, waveHeight, surfaceY, waveGrad } from './wave.js';
+import { C, smooth, localH, frontWidth, waveHeight, surfaceY, waveGrad, setAllBroken, isAllBroken } from './wave.js';
 import { createWater } from './water.js';
 import { createEnvironment, createSky, createScenery } from './scenery.js';
 import { createSurfer, createJetski, createRope, createSpray } from './actors.js';
@@ -40,15 +40,29 @@ const rope = createRope();
 scene.add(rope);
 const spray = createSpray(1800);
 scene.add(spray);
+// Markierung über dem Surfer im Wasser
+const buoy = new THREE.Group();
+{
+  const m = new THREE.MeshBasicMaterial({ color: '#ff6a1a' });
+  const cone = new THREE.Mesh(new THREE.ConeGeometry(1.1, 2.2, 4), m);
+  cone.rotation.x = Math.PI;
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(1.6, 0.25, 6, 16), m);
+  ring.position.y = 2.4;
+  buoy.add(cone, ring);
+  buoy.visible = false;
+  scene.add(buoy);
+}
 
 const input = createInput();
 const audio = createAudio();
 
+let baseFov = 60;
 function resize() {
   const w = window.innerWidth, h = window.innerHeight;
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
-  camera.fov = w / h < 0.8 ? 72 : 60;
+  baseFov = w / h < 0.8 ? 72 : 60;
+  camera.fov = baseFov;
   camera.updateProjectionMatrix();
   spray.material.uniforms.uScale.value = h * 0.9;
 }
@@ -60,6 +74,8 @@ const $ = (id) => document.getElementById(id);
 const ui = {
   hud: $('hud'), topright: $('topright'), touch: $('touch'), menu: $('menu'), pause: $('pause'), results: $('results'),
   wave: $('h-wave'), speed: $('h-speed'), score: $('h-score'), msg: $('msg'), sub: $('sub'),
+  toasts: $('toasts'), combo: $('h-combo'), comboChip: $('c-combo'), progress: $('progress'), pSurfer: $('p-surfer'), pCurl: $('p-curl'),
+  rescue: $('rescue'), rescueTime: $('rescue-time'), rescueDist: $('rescue-dist'), fade: $('fade'),
   meter: $('meter'), marker: $('meter-marker'), meterLabel: $('meter-label'), barrel: $('barrel'), danger: $('danger'),
   action: $('t-action'),
 };
@@ -92,7 +108,7 @@ function flash(msg, sub = '', time = 1.6) {
 // ---------------------------------------------------------------- Spielzustand
 const ws = { H: 18, zc: -420, breakX: 0, t: 0 };
 const S = {
-  phase: 'menu', // menu | intro | tow | ride | air | wipeout | done
+  phase: 'menu', // menu | intro | tow | ride | air | wipeout | rescue | saved | done
   x: 0, d: 0, v: 0, th: 0, y: 0, vy: 0,
   spin: 0, spinTarget: 0, airClock: 0,
   phaseClock: 0, rideClock: 0,
@@ -102,6 +118,10 @@ const S = {
   wipeVel: new THREE.Vector3(), wipeRot: new THREE.Vector3(),
   endTitle: '', endReason: '', success: false,
   camMode: 0, paused: false, shake: 0,
+  // Combo
+  combo: 1, comboTimer: 0, curlTime: 0, barrelRun: 0, snapArm: 0, snapCd: 0,
+  // Rettung (Weltkoordinaten)
+  R: { jx: 0, jz: 0, psi: 0, v: 0, sx: 0, sz: 0, time: 0, total: 0, picked: false, wipeScore: 0 },
 };
 
 function startLevel(i) {
@@ -123,6 +143,14 @@ function startLevel(i) {
   S.spin = 0; S.spinTarget = 0;
   S.jetActive = true;
   S.shake = 0;
+  S.combo = 1; S.comboTimer = 0; S.curlTime = 0; S.barrelRun = 0; S.snapArm = 0; S.snapCd = 0;
+  S.R.picked = false;
+  setAllBroken(false);
+  setTouchMode('surf');
+  ui.rescue.classList.add('hidden');
+  ui.fade.style.opacity = 0;
+  buoy.visible = false;
+  surfer.setBoardVisible(true);
   surfer.rotation.set(0, 0, 0);
   spray.reset();
   input.clearAction();
@@ -132,7 +160,6 @@ function startLevel(i) {
   ui.topright.classList.remove('hidden');
   ui.touch.classList.toggle('hidden', !isTouch);
   ui.wave.textContent = `${L.H} m`;
-  ui.action.textContent = 'LOS!';
   flash(`Welle ${i + 1}: ${L.H} m`, 'Ein Set baut sich auf…', 2.2);
   // Kamera direkt in die Totale setzen
   placeIntroCamera(true);
@@ -163,6 +190,8 @@ function endRide(success, title, reason) {
 
 function showResults() {
   S.phase = 'results';
+  ui.rescue.classList.add('hidden');
+  audio.engine(0, 0);
   const L = LEVELS[levelIndex];
   const score = Math.round(S.score);
   const prev = best[L.H] || 0;
@@ -244,6 +273,21 @@ function burst(x, y, z, n, power) {
 const emitAcc = { lip: 0, ww: 0, crest: 0, rail: 0 };
 function emitWaveSpray(dt) {
   const H = ws.H;
+  if (isAllBroken()) {
+    // anrollende Weisswasser-Walze rund um die Kamera
+    emitAcc.ww += dt * 420;
+    const Hx = 0.4 * H;
+    const Wf = (0.9 * Hx + 6) * 2.6;
+    while (emitAcc.ww > 1) {
+      emitAcc.ww--;
+      const x = camera.position.x + (Math.random() - 0.5) * 320;
+      const d = Math.random() * Wf * 0.7;
+      const y = waveHeight(ws, x, d);
+      spray.emit(x, y + 1, ws.zc + d, (Math.random() - 0.5) * 3, 2 + Math.random() * 6, C + 2 + Math.random() * 4,
+        3 + Math.random() * Hx * 0.3, 1.2 + Math.random() * 1.4);
+    }
+    return;
+  }
   const Lc = 0.9 * H + 14;
   const sc = 0.4 + H / 30;
   // Aufprall der Lippe
@@ -325,6 +369,7 @@ function release(auto) {
   S.d = Math.max(d, 0.8);
   S.v = v;
   S.th = 0.55;
+  if (bonus >= 500) { S.combo = 2; S.comboTimer = 5; }
   S.score += bonus;
   S.phase = 'ride';
   S.phaseClock = 0;
@@ -372,10 +417,33 @@ function rideStep(h) {
     if (sN < 0.18) return endRide(false, 'Wipeout!', 'Die Lippe hat dich von oben erwischt.');
     if (sN < 0.6) S.inBarrel = true;
   }
-  if (S.inBarrel) S.barrel += h;
+  if (S.inBarrel) {
+    S.barrel += h;
+    S.barrelRun += h;
+  } else if (S.barrelRun > 0) {
+    if (S.barrelRun > 0.6) maneuver('Barrel!', Math.round(250 * S.barrelRun * H / 12));
+    S.barrelRun = 0;
+  }
+  // Am Curl surfen: nah an der brechenden Lippe
+  if (u < 22 && !S.inBarrel) {
+    S.curlTime += h;
+    if (S.curlTime > 2.2) { maneuver('Am Curl!', Math.round(150 * H / 12)); S.curlTime = -3; }
+  } else if (S.curlTime > 0) S.curlTime = 0;
+  // Snap: oben am Face von hoch auf runter umreissen
+  S.snapCd -= h;
+  if (S.th < -0.45 && sN < 0.25 && S.snapCd <= 0) S.snapArm = 0.7;
+  if (S.snapArm > 0) {
+    S.snapArm -= h;
+    if (S.th > 0.45 && S.v > 16 && sN < 0.35) { maneuver('Snap!', Math.round(120 * H / 12)); S.snapArm = 0; S.snapCd = 2.5; }
+  }
+  // Combo verfällt ohne neue Manöver
+  if (S.combo > 1) {
+    S.comboTimer -= h;
+    if (S.comboTimer <= 0) { S.combo = 1; toast('Combo vorbei', 'dim'); }
+  }
 
   // Punkte
-  S.score += S.v * (Hx / 10) * 3 * (S.inBarrel ? 3 : 1) * h;
+  S.score += S.v * (Hx / 10) * 3 * (S.inBarrel ? 3 : 1) * S.combo * h;
   S.maxV = Math.max(S.maxV, S.v);
 
   // Air vom Kamm
@@ -426,14 +494,13 @@ function airStep(h) {
     if (unfinished > 0.18) return endRide(false, 'Wipeout!', 'Der Spin war noch nicht fertig bei der Landung.');
     const spins = Math.round(S.spin);
     S.airs++;
-    const pts = Math.round((300 + 700 * spins) * ws.H / 12);
-    S.score += pts;
     S.phase = 'ride';
     S.th = 0.6;
     S.v *= 0.93;
     S.spin = 0;
     S.spinTarget = 0;
-    flash(spins ? `${spins * 360}° gelandet!` : 'Air gelandet!', `+${pts.toLocaleString('de-CH')}`, 1.3);
+    const pts = maneuver(spins ? `${spins * 360}° gelandet!` : 'Air gelandet!', Math.round((300 + 700 * spins) * ws.H / 12), true);
+    flash(spins ? `${spins * 360}°!` : 'Gelandet!', `+${pts.toLocaleString('de-CH')}`, 1.3);
     return;
   }
   commonChecks(u, S.d / frontWidth(localH(ws, S.x), u), Lc);
@@ -455,7 +522,7 @@ function update(dt) {
     ws.t += h;
     ws.zc += C * h;
     if (S.phase !== 'intro') S.rideClock += h;
-    ws.breakX += peelSpeed() * h;
+    if (!isAllBroken()) ws.breakX += peelSpeed() * h;
     if (S.phase === 'intro') {
       S.x += peelSpeed() * h;
       S.y = surfaceY(ws, S.x, S.d);
@@ -475,19 +542,39 @@ function update(dt) {
       airStep(h);
     } else if (S.phase === 'wipeout') {
       wipeStep(h);
+    } else if (S.phase === 'rescue' || S.phase === 'saved') {
+      rescueStep(h);
     } else if (S.phase === 'done') {
-      S.x += S.v * h;
-      S.d -= (C - 2) * h * (S.d < 0 ? 1 : 0.3);
-      S.y = surfaceY(ws, S.x, S.d);
+      if (isAllBroken()) {
+        S.d = S.R.sz - ws.zc;
+        S.y = surfaceY(ws, S.x, S.d);
+      } else {
+        S.x += S.v * h;
+        S.d -= (C - 2) * h * (S.d < 0 ? 1 : 0.3);
+        S.y = surfaceY(ws, S.x, S.d);
+      }
     }
   }
-  if ((S.phase === 'wipeout' || S.phase === 'done') && S.phaseClock > 2.8) showResults();
+  if (S.phase === 'done' && S.phaseClock > 2.8) showResults();
+  if (S.phase === 'saved' && S.phaseClock > 3.2) showResults();
+  if (S.phase === 'wipeout') {
+    // Hold-down: Bild wird weiss, dann beginnt die Rettung
+    ui.fade.style.opacity = String(smooth(1.6, 2.2, S.phaseClock));
+    if (S.phaseClock > 2.5) setupRescue();
+  } else if (S.phase === 'rescue' && S.phaseClock < 1) {
+    ui.fade.style.opacity = String(1 - smooth(0.1, 0.9, S.phaseClock));
+  }
 
   // Jetski
   if (S.phase === 'intro' || S.phase === 'tow') {
     S.jetTh = S.th;
     S.jetX = S.x + Math.cos(S.th) * 13;
     S.jetD = S.d + Math.sin(S.th) * 13;
+  } else if (S.phase === 'rescue' || S.phase === 'saved') {
+    S.jetX = S.R.jx;
+    S.jetD = S.R.jz - ws.zc;
+    S.jetTh = S.R.psi;
+    S.jetActive = true;
   } else if (S.jetActive) {
     // dreht über den Rücken der Welle ab
     S.jetX += 16 * Math.cos(S.jetTh) * dt;
@@ -510,8 +597,9 @@ function update(dt) {
         0.8 + Math.random() * 1.2 * (0.4 + carve), 0.5 + Math.random() * 0.6);
     }
   }
-  if (S.phase === 'tow' || S.phase === 'intro') {
-    emitAcc.rail += dt * 90;
+  if (S.phase === 'tow' || S.phase === 'intro' || S.phase === 'rescue' || S.phase === 'saved') {
+    const wake = S.phase === 'rescue' || S.phase === 'saved' ? Math.min(1, S.R.v / 12) : 1;
+    emitAcc.rail += dt * 90 * wake;
     while (emitAcc.rail > 1) {
       emitAcc.rail--;
       spray.emit(S.jetX - Math.cos(S.jetTh) * 2, S.jetY + 0.3, ws.zc + S.jetD - Math.sin(S.jetTh) * 2,
@@ -522,7 +610,148 @@ function update(dt) {
   spray.step(dt);
 
   updateHud(dt);
-  audio.update(Math.min(1, S.v / 30), S.phase === 'ride' ? Math.max(0, 1 - (S.x - ws.breakX) / 60) : 0.3);
+  const resc = S.phase === 'rescue' || S.phase === 'saved';
+  const curl = S.phase === 'ride' ? Math.max(0, 1 - (S.x - ws.breakX) / 60) : resc ? Math.max(0, 1 - S.R.time / 8) : 0.3;
+  audio.update(Math.min(1, (resc ? S.R.v : S.v) / 30), curl);
+  const engOn = S.phase === 'intro' || S.phase === 'tow' || resc ? 1 : S.jetActive ? 0.4 : 0;
+  audio.engine(engOn, resc ? Math.min(1, S.R.v / 22) : 0.7);
+}
+
+// ---------------------------------------------------------------- Combo / Toasts
+function maneuver(label, base, silent = false) {
+  const pts = Math.round(base * S.combo);
+  S.score += pts;
+  if (!silent) toast(`${label} +${pts.toLocaleString('de-CH')}${S.combo > 1 ? ` (×${S.combo})` : ''}`);
+  S.combo = Math.min(5, S.combo + 1);
+  S.comboTimer = 4;
+  audio.ding(1 + (S.combo - 2) * 0.12);
+  return pts;
+}
+
+function toast(text, cls = '') {
+  const el = document.createElement('div');
+  el.className = 'toast ' + cls;
+  el.textContent = text;
+  ui.toasts.appendChild(el);
+  setTimeout(() => el.remove(), 1900);
+  while (ui.toasts.children.length > 4) ui.toasts.firstChild.remove();
+}
+
+// ---------------------------------------------------------------- Rettung mit dem Jetski
+function setTouchMode(mode) {
+  const jet = mode === 'jet';
+  $('t-up').textContent = jet ? '◀' : '▲';
+  $('t-down').textContent = jet ? '▶' : '▼';
+  $('t-up').setAttribute('aria-label', jet ? 'Links lenken' : 'Die Welle hoch');
+  $('t-down').setAttribute('aria-label', jet ? 'Rechts lenken' : 'Die Welle runter');
+  $('t-tuck').textContent = jet ? 'BREMSE' : 'DUCK';
+  ui.action.textContent = mode === 'surf' ? 'LOS!' : 'TRICK';
+  ui.action.classList.toggle('hidden', jet);
+  document.body.classList.toggle('jet', jet);
+}
+
+function whitewaterFront() {
+  // vordere Kante der anrollenden Weisswasser-Walze (Welt-z)
+  const Hx = 0.4 * ws.H;
+  return ws.zc + 0.8 * (0.9 * Hx + 6) * 2.6;
+}
+
+function setupRescue() {
+  const R = S.R;
+  R.sx = S.x;
+  R.sz = ws.zc + S.d;
+  R.picked = false;
+  R.wipeScore = S.score;
+  R.total = 17 - levelIndex * 1.5; // Sekunden bis zur nächsten Welle
+  setAllBroken(true);
+  // nächste Welle des Sets: Weisswasser-Linie draussen auf See
+  ws.zc = R.sz - (whitewaterFront() - ws.zc) - C * R.total;
+  // Jetski startet im Kanal, schräg zum Surfer
+  R.jx = R.sx - 75;
+  R.jz = R.sz + 55;
+  R.psi = Math.atan2(R.sz - R.jz, R.sx - R.jx) - 0.6;
+  R.v = 9;
+  S.phase = 'rescue';
+  S.phaseClock = 0;
+  S.combo = 1;
+  S.inBarrel = false;
+  surfer.rotation.set(0, 0, 0);
+  surfer.setBoardVisible(false);
+  buoy.visible = true;
+  setTouchMode('jet');
+  ui.rescue.classList.remove('hidden');
+  flash('Rette deinen Surfer!', isTouch ? '◀ ▶ lenken · BREMSE zum Anhalten' : '← → lenken · ↑ Gas · ↓ Bremse', 3);
+  // Kamera direkt hinter den Jetski
+  camera.position.set(R.jx - Math.cos(R.psi) * 14, 8, R.jz - Math.sin(R.psi) * 14);
+  lookCur.set(R.jx + Math.cos(R.psi) * 12, 1, R.jz + Math.sin(R.psi) * 12);
+}
+
+function rescueStep(h) {
+  const R = S.R;
+  // Surfer treibt im Schaum Richtung Strand
+  if (!R.picked) R.sz += 0.8 * h;
+  // Jetski
+  const turn = S.phase === 'saved' ? 0.25 : input.turn;
+  const thr = S.phase === 'saved' ? 1 : input.throttle;
+  const target = thr > 0 ? 22 : thr < 0 ? 0 : 15;
+  const acc = target > R.v ? 9 : thr < 0 ? 16 : 5;
+  R.v += Math.sign(target - R.v) * Math.min(Math.abs(target - R.v), acc * h);
+  R.psi += turn * 1.9 * (0.45 + 0.55 * Math.min(1, R.v / 10)) * h;
+  R.jx += Math.cos(R.psi) * R.v * h;
+  R.jz += Math.sin(R.psi) * R.v * h;
+  if (R.picked) { S.x = R.jx; S.d = R.jz - ws.zc; }
+  else { S.x = R.sx; S.d = R.sz - ws.zc; }
+  S.y = surfaceY(ws, S.x, S.d);
+  S.v = R.v;
+  const front = whitewaterFront();
+  R.time = (Math.min(R.sz, R.jz) - front) / C;
+  if (S.phase === 'saved') return;
+
+  // Aufsammeln: Schlitten hinten am Jetski nah am Surfer, langsam genug
+  const rx = R.jx - Math.cos(R.psi) * 2.2, rz = R.jz - Math.sin(R.psi) * 2.2;
+  const dist = Math.min(Math.hypot(rx - R.sx, rz - R.sz), Math.hypot(R.jx - R.sx, R.jz - R.sz));
+  if (dist < 6 && R.v < 9.5) return rescued();
+  if (dist < 7 && R.v >= 9.5 && S.phaseClock - (R.hintAt || -9) > 1.5) {
+    R.hintAt = S.phaseClock;
+    toast('Zu schnell! Bremsen!', 'warn');
+  }
+  // vom Weisswasser erwischt
+  if (front > R.sz - 1 || front > R.jz - 1) return rescueFailed();
+}
+
+function rescued() {
+  const R = S.R;
+  R.picked = true;
+  const bonus = Math.round(400 + Math.max(0, R.time) * 60);
+  S.score += bonus;
+  S.phase = 'saved';
+  S.phaseClock = 0;
+  S.success = false;
+  buoy.visible = false;
+  ui.rescue.classList.add('hidden');
+  S.endTitle = 'Wipeout – aber gerettet!';
+  S.endReason = `${S.endReason} Dein Jetski-Partner hat dich rechtzeitig rausgeholt: Rettungs-Bonus +${bonus.toLocaleString('de-CH')}.`;
+  flash('Gerettet!', `+${bonus.toLocaleString('de-CH')} Rettungs-Bonus`, 2.5);
+  audio.ding(1.3);
+}
+
+function rescueFailed() {
+  const R = S.R;
+  const lost = Math.round(S.score * 0.5);
+  S.score -= lost;
+  S.phase = 'done';
+  S.phaseClock = 0;
+  S.success = false;
+  S.shake = 1;
+  S.jetActive = false;
+  S.v = 0;
+  buoy.visible = false;
+  ui.rescue.classList.add('hidden');
+  audio.crash();
+  burst(R.sx, S.y, R.sz, 140, 9);
+  S.endTitle = 'Rettung misslungen';
+  S.endReason = `${S.endReason} Die nächste Welle war schneller als dein Jetski: zweiter Hold-down, −${lost.toLocaleString('de-CH')} Punkte.`;
+  flash('Zu spät!', 'Die nächste Welle hat euch erwischt', 2.4);
 }
 
 // ---------------------------------------------------------------- HUD
@@ -544,8 +773,24 @@ function updateHud(dt) {
     ui.marker.style.left = `${Math.max(0, Math.min(1, p)) * 100}%`;
   }
   ui.barrel.classList.toggle('hidden', !S.inBarrel || S.phase !== 'ride');
+  ui.combo.textContent = `×${S.combo}`;
+  ui.comboChip.classList.toggle('hot', S.combo > 1);
+  const riding = S.phase === 'ride' || S.phase === 'air';
+  ui.progress.classList.toggle('hidden', !riding && S.phase !== 'tow');
+  if (!ui.progress.classList.contains('hidden')) {
+    const x0 = -40, span = X_END - x0;
+    ui.pSurfer.style.left = `${Math.max(0, Math.min(1, (S.x - x0) / span)) * 100}%`;
+    ui.pCurl.style.left = `${Math.max(0, Math.min(1, (ws.breakX - x0) / span)) * 100}%`;
+  }
+  if (S.phase === 'rescue') {
+    const t = Math.max(0, S.R.time);
+    ui.rescueTime.textContent = t.toFixed(1);
+    ui.rescue.classList.toggle('urgent', t < 5);
+    const dist = Math.hypot(S.R.jx - S.R.sx, S.R.jz - S.R.sz);
+    ui.rescueDist.textContent = Math.round(dist);
+  }
   const gap = S.x - ws.breakX;
-  const danger = S.phase === 'ride' || S.phase === 'air' ? Math.max(0, 1 - (gap - 2) / 22) : 0;
+  const danger = S.phase === 'ride' || S.phase === 'air' ? Math.max(0, 1 - (gap - 2) / 22) : S.phase === 'rescue' ? Math.max(0, 1 - S.R.time / 6) : 0;
   ui.danger.style.boxShadow = `inset 0 0 ${80 * danger}px ${30 * danger}px rgba(255,60,60,${0.45 * danger})`;
 }
 
@@ -587,7 +832,7 @@ function placeIntroCamera(snap) {
 const lookCur = new THREE.Vector3();
 function updateCamera(dt) {
   const H = ws.H;
-  const fast = S.phase === 'ride' && S.phaseClock < 1.5 && S.rideClock < 30 ? 5 : 3.2;
+  const fast = (S.phase === 'ride' && S.phaseClock < 1.5) || S.phase === 'rescue' ? 5 : 3.2;
   const k = 1 - Math.exp(-dt * (S.phase === 'tow' ? 2.2 : fast));
   const Hx = localH(ws, S.x);
   const Wf = frontWidth(Hx, S.x - ws.breakX);
@@ -598,6 +843,11 @@ function updateCamera(dt) {
     camLook.set(520, 25, ws.zc - 40);
   } else if (S.phase === 'intro') {
     placeIntroCamera(false);
+  } else if (S.phase === 'rescue' || S.phase === 'saved') {
+    const R = S.R;
+    const cx = Math.cos(R.psi), cz = Math.sin(R.psi);
+    camPos.set(R.jx - cx * 15, S.jetY + 7, R.jz - cz * 15);
+    camLook.set(R.jx + cx * 14, 1.5, R.jz + cz * 14);
   } else if (S.phase === 'tow') {
     camPos.set(S.x - 26, S.y + 9 + H * 0.15, sz - 10);
     camLook.set(S.x + 20, S.y + 2, sz + 14);
@@ -622,6 +872,11 @@ function updateCamera(dt) {
   const minY = surfaceY(ws, camera.position.x, camera.position.z - ws.zc) + 2;
   if (camera.position.y < minY) camera.position.y = minY;
   camera.lookAt(lookCur);
+  const fovT = baseFov + (S.phase === 'ride' || S.phase === 'air' ? Math.max(0, S.v - 14) * 0.35 : 0);
+  if (Math.abs(camera.fov - fovT) > 0.05) {
+    camera.fov += (fovT - camera.fov) * Math.min(1, dt * 2);
+    camera.updateProjectionMatrix();
+  }
   if (S.shake > 0) {
     S.shake = Math.max(0, S.shake - dt * 0.6);
     camera.position.x += (Math.random() - 0.5) * S.shake * 1.2;
@@ -633,7 +888,23 @@ function updateVisuals(dt) {
   const sz = ws.zc + S.d;
   surfer.visible = S.phase !== 'menu';
   surfer.position.set(S.x, S.y, sz);
-  if (S.phase === 'wipeout') {
+  if (S.phase === 'rescue' || (S.phase === 'done' && isAllBroken())) {
+    // treibt im Wasser und winkt
+    const t = ws.t;
+    surfer.position.y = S.y - 1.15 + Math.sin(t * 2.2) * 0.15;
+    surfer.quaternion.identity();
+    surfer.rotation.set(0, -0.6, 0.15 * Math.sin(t * 1.3));
+    surfer.setPose(0, 0, 0.9 + Math.sin(t * 8) * 0.5);
+    buoy.position.set(S.R.sx, S.y + 6 + Math.sin(t * 3) * 0.4, S.R.sz);
+    buoy.rotation.y = t * 2;
+  } else if (S.phase === 'saved') {
+    // liegt auf dem Rettungsschlitten
+    surfer.quaternion.copy(jetski.quaternion);
+    const off = new THREE.Vector3(-2.3, 0.45, 0).applyQuaternion(jetski.quaternion);
+    surfer.position.copy(jetski.position).add(off);
+    surfer.rotateZ(1.35);
+    surfer.setPose(0.2, 0, 0.3);
+  } else if (S.phase === 'wipeout') {
     surfer.rotation.x += S.wipeRot.x * dt;
     surfer.rotation.y += S.wipeRot.y * dt;
     surfer.rotation.z += S.wipeRot.z * dt;
@@ -652,6 +923,9 @@ function updateVisuals(dt) {
     orientOnSurface(jetski, S.jetX, S.jetD, S.jetTh);
   }
   rope.visible = S.phase === 'tow' || S.phase === 'intro';
+  if (S.phase === 'saved' || S.phase === 'rescue' || (S.phase === 'done' && isAllBroken())) {
+    // Jetski-Position aus der Rettung übernehmen (bereits in update gesetzt)
+  }
   if (rope.visible) {
     tmpV.set(S.jetX - Math.cos(S.jetTh) * 2.6, S.jetY + 0.6, ws.zc + S.jetD - Math.sin(S.jetTh) * 2.6);
     const hand = new THREE.Vector3(0.6, 1.4, 0).applyQuaternion(surfer.quaternion).add(surfer.position);
@@ -676,7 +950,8 @@ function frame(now) {
       ws.breakX = 380;
       S.x = 520; S.d = 10;
     }
-    update(dt);
+    const gdt = S.phase === 'air' ? dt * 0.6 : dt; // Zeitlupe in der Luft
+    update(gdt);
     updateCamera(dt);
     updateVisuals(dt);
     renderer.render(scene, camera);

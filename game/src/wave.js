@@ -13,7 +13,13 @@ export const smooth = (a, b, x) => {
   return t * t * (3 - 2 * t);
 };
 
+// Im Rettungs-Modus ist die ganze Linie Weisswasser (die nächste Welle des Sets)
+let allBroken = false;
+export function setAllBroken(v) { allBroken = v; }
+export function isAllBroken() { return allBroken; }
+
 export function shoulder(u) {
+  if (allBroken) return 0.4;
   // u = x - breakX. Am Peak volle Höhe, Richtung Schulter flacher,
   // hinter dem Bruch fällt die Welle zu Weisswasser zusammen.
   if (u >= 0) return 1 - 0.6 * smooth(0, 280, u) - 0.4 * smooth(300, 700, u);
@@ -21,6 +27,7 @@ export function shoulder(u) {
 }
 
 export function brokenAmount(u) {
+  if (allBroken) return 1;
   return u < 0 ? smooth(0, 55, -u) : 0;
 }
 
@@ -72,12 +79,14 @@ uniform float uH;
 uniform float uBreakX;
 uniform float uZc;
 uniform float uTime;
+uniform float uAllBroken;
 
 float shoulderF(float u){
+  if(uAllBroken > 0.5) return 0.4;
   if(u >= 0.0) return 1.0 - 0.6 * smoothstep(0.0, 280.0, u) - 0.4 * smoothstep(300.0, 700.0, u);
   return 1.0 - 0.68 * smoothstep(0.0, 55.0, -u) - 0.3 * smoothstep(140.0, 420.0, -u);
 }
-float brokenF(float u){ return u < 0.0 ? smoothstep(0.0, 55.0, -u) : 0.0; }
+float brokenF(float u){ if(uAllBroken > 0.5) return 1.0; return u < 0.0 ? smoothstep(0.0, 55.0, -u) : 0.0; }
 float frontW(float Hx, float u){ return (0.9 * Hx + 6.0) * (1.0 + 1.6 * brokenF(u)); }
 float ambientF(float x, float z, float t){
   return 0.45 * sin(0.045 * x + 0.35 * t)

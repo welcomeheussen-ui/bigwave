@@ -62,6 +62,8 @@ export function createSurfer() {
   armR.position.set(0.05, 0.62, 0);
   torso.add(armL, armR);
 
+  const boardParts = board.children.filter((c) => c !== rider);
+  root.setBoardVisible = (v) => boardParts.forEach((c) => (c.visible = v));
   root.userData = { board, rider, hips, torso, legL, legR, armL, armR, boardMesh };
 
   // Haltung: crouch 0..1, lean (rad), arms
