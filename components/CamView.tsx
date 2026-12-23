@@ -34,7 +34,7 @@ export function CamView({ cams, large = false, spotName, photo }: { cams: Cam[];
             allowFullScreen
             referrerPolicy="no-referrer-when-downgrade"
           />
-          <span className="cam__live" aria-hidden="true">● LIVE</span>
+          <span className="cam__live" aria-hidden="true">● Aktuell + 24 h</span>
         </div>
       ) : (
         <a

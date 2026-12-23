@@ -38,7 +38,7 @@ export type Spot = {
   cams: Cam[];
 };
 
-const windy = (id: number) => `https://webcams.windy.com/webcams/public/embed/player/${id}/live`;
+const windy = (id: number) => `https://webcams.windy.com/webcams/public/embed/player/${id}/day`;
 const meo = (slug: string) => `https://beachcam.meo.pt/livecams/${slug}/`;
 const sf = (slug: string) => `https://www.surf-forecast.com/breaks/${slug}/webcams/latest`;
 
