@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { waveGLSL, waveHeight, localH, frontWidth, shoulder } from './wave.js';
+import { waveGLSL, waveHeight, localH, frontWidth, shoulder, isAllBroken } from './wave.js';
 
 const noiseGLSL = /* glsl */ `
 float hash12(vec2 p){
@@ -84,6 +84,7 @@ function baseUniforms(env) {
     uBreakX: { value: 0 },
     uZc: { value: 0 },
     uTime: { value: 0 },
+    uAllBroken: { value: 0 },
     uCenterX: { value: 0 },
     uSunDir: { value: env.sunDir },
     uDeep: { value: new THREE.Color('#0f4862') },
@@ -332,12 +333,14 @@ export function createWater(env) {
     uniforms.uBreakX.value = ws.breakX;
     uniforms.uZc.value = ws.zc;
     uniforms.uTime.value = ws.t;
+    uniforms.uAllBroken.value = isAllBroken() ? 1 : 0;
+    lip.visible = !isAllBroken();
     // Gitter auf ganze Zellen einrasten, damit es nicht "schwimmt"
     const cell = (2 * xHalf) / (cols - 1);
     uniforms.uCenterX.value = Math.round(camX / cell) * cell;
     far.position.x = camX;
     far.position.z = camZ;
-    updateLip(ws);
+    if (lip.visible) updateLip(ws);
   }
 
   return { group, update, uniforms };

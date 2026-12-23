@@ -40,3 +40,10 @@ Nach Änderungen am Spiel `npm run build` im Ordner `game/` ausführen und `publ
 | Seil loslassen, in der Luft 360° | Leertaste | LOS! / TRICK |
 | Ducken (mehr Speed) | Shift | DUCK |
 | Kamera, Ton, Pause | C, M, P | Buttons oben rechts |
+| Jetski-Rettung: lenken / Gas / Bremse | ← → / ↑ / ↓ | ◀ ▶ / – / BREMSE |
+
+## Spielablauf
+
+1. Tow-in: im richtigen Moment loslassen (perfekter Drop startet die Combo).
+2. Ride: Snaps oben am Face, Barrels, Airs und Curl-Riding erhöhen die Combo bis ×5; ohne neues Manöver verfällt sie nach 4 s.
+3. Nach einem Wipeout: Hold-down, dann den Surfer mit dem Jetski aufsammeln, bevor die nächste Weisswasser-Welle ankommt. Gerettet gibt Bonus, zu spät kostet die Hälfte der Punkte.

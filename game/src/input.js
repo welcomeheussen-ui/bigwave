@@ -58,6 +58,20 @@ export function createInput() {
       if (touch.down || DOWN.some((k) => keys.has(k))) s += 1;
       return s;
     },
+    // Jetski-Modus: links/rechts lenken, hoch/runter = Gas/Bremse.
+    // Touch: ▲ = links, ▼ = rechts (Buttons werden umbeschriftet), DUCK = Bremse.
+    get turn() {
+      let t = 0;
+      if (touch.up || keys.has('ArrowLeft') || keys.has('KeyA')) t -= 1;
+      if (touch.down || keys.has('ArrowRight') || keys.has('KeyD')) t += 1;
+      return t;
+    },
+    get throttle() {
+      let t = 0;
+      if (keys.has('ArrowUp') || keys.has('KeyW')) t += 1;
+      if (touch.tuck || keys.has('ArrowDown') || keys.has('KeyS') || keys.has('ShiftLeft') || keys.has('ShiftRight')) t -= 1;
+      return t;
+    },
     get tuck() {
       return touch.tuck || keys.has('ShiftLeft') || keys.has('ShiftRight');
     },
