@@ -81,8 +81,8 @@ export const SPOTS: Spot[] = [
     portugal: true,
     blurb: "Geschützte Bucht unter den Klippen, bei grossem Swell einer der besten Rechtshänder der Algarve.",
     cams: [
-      { label: "Praia da Arrifana", embed: windy(1561305034), url: "https://www.windy.com/webcams/1561305034", source: "Windy Webcams" },
       { label: "Arrifana (Live-Video)", url: meo("arrifana"), source: "MEO Beachcam" },
+      { label: "Praia da Arrifana (Standbild)", url: "https://www.windy.com/webcams/1561305034", source: "Windy Webcams" },
     ],
   },
   {
