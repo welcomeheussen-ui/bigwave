@@ -7,6 +7,17 @@ export type Cam = {
   source: string;
 };
 
+export type Photo = {
+  /** File name on Wikimedia Commons. */
+  file: string;
+  author: string;
+  license: string;
+};
+
+export const photoUrl = (p: Photo, width = 1200) =>
+  `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(p.file)}?width=${width}`;
+export const photoPage = (p: Photo) => `https://commons.wikimedia.org/wiki/File:${encodeURIComponent(p.file.replace(/ /g, "_"))}`;
+
 export type Spot = {
   id: string;
   name: string;
@@ -23,6 +34,7 @@ export type Spot = {
   focus?: boolean;
   portugal?: boolean;
   blurb: string;
+  photo: Photo;
   cams: Cam[];
 };
 
@@ -44,6 +56,7 @@ export const SPOTS: Spot[] = [
     portugal: true,
     blurb:
       "Der Nazaré-Canyon bündelt die Atlantik-Dünung direkt vor dem Leuchtturm. Ab etwa 4–5 m Offshore-Swell bei langer Periode entstehen hier Wellen über 20 m.",
+    photo: { file: "Praia do Norte,Nazaré -21 (50656467151).jpg", author: "Luis Ascenso", license: "CC BY 2.0" },
     cams: [
       { label: "Leuchtturm – Praia do Norte", embed: windy(1399037667), url: "https://www.windy.com/webcams/1399037667", source: "Windy Webcams" },
       { label: "North Beach – Forte São Miguel", embed: windy(1516663879), url: "https://www.windy.com/webcams/1516663879", source: "Windy Webcams" },
@@ -64,6 +77,7 @@ export const SPOTS: Spot[] = [
     bigSwell: 3,
     portugal: true,
     blurb: "Offener Beachbreak an der Costa Vicentina, fängt jeden Nordwest-Swell.",
+    photo: { file: "Praia de Monte Clérigo - Portugal (35380411361).jpg", author: "Vitor Oliveira", license: "CC BY-SA 2.0" },
     cams: [
       { label: "Monte Clérigo (Live-Video)", url: meo("monte-clerigo"), source: "MEO Beachcam" },
       { label: "Monte Clérigo", url: sf("Monte-Clerigo"), source: "Surf-Forecast" },
@@ -80,6 +94,7 @@ export const SPOTS: Spot[] = [
     bigSwell: 3,
     portugal: true,
     blurb: "Geschützte Bucht unter den Klippen, bei grossem Swell einer der besten Rechtshänder der Algarve.",
+    photo: { file: "Arrifana.JPG", author: "Lusitana", license: "CC BY-SA 3.0" },
     cams: [
       { label: "Arrifana (Live-Video)", url: meo("arrifana"), source: "MEO Beachcam" },
       { label: "Praia da Arrifana (Standbild)", url: "https://www.windy.com/webcams/1561305034", source: "Windy Webcams" },
@@ -95,6 +110,7 @@ export const SPOTS: Spot[] = [
     offshoreFrom: 180,
     bigSwell: 4.5,
     blurb: "Riffbrandung an Mauis Nordküste, läuft bei grossen Nordwest-Swells im Winter.",
+    photo: { file: "Jeff Rowley Jaws Peahi Maui Paddle In Big Wave Surfing Red Bull Jaws 2.jpg", author: "Shacktown123", license: "CC BY-SA 3.0" },
     cams: [{ label: "Peʻahi / Jaws", url: sf("Jaws"), source: "Surf-Forecast" }],
   },
   {
@@ -107,6 +123,7 @@ export const SPOTS: Spot[] = [
     offshoreFrom: 90,
     bigSwell: 4.5,
     blurb: "Kaltes Wasser, felsiges Riff, schwere Lefts und Rights bei Winter-Swells aus Nordwest.",
+    photo: { file: "Mavericks Surf Contest 2010b.jpg", author: "Shalom Jacobovitz", license: "CC BY-SA 3.0" },
     cams: [{ label: "Mavericks", url: sf("Mavericks"), source: "Surf-Forecast" }],
   },
   {
@@ -119,6 +136,7 @@ export const SPOTS: Spot[] = [
     offshoreFrom: 180,
     bigSwell: 4.5,
     blurb: "Irlands bekanntester Big-Wave-Spot, eine kraftvolle Left über flachem Kalkriff.",
+    photo: { file: "Waves breaking, Mullaghmore Head - geograph.org.uk - 7129078.jpg", author: "N Chadwick", license: "CC BY-SA 2.0" },
     cams: [{ label: "Mullaghmore", url: sf("Mullaghmore"), source: "Surf-Forecast" }],
   },
   {
@@ -131,6 +149,7 @@ export const SPOTS: Spot[] = [
     offshoreFrom: 45,
     bigSwell: 3,
     blurb: "Die dickste Lippe der Welt: eine extrem flache, schwere Left über dem Korallenriff.",
+    photo: { file: "Teahupoo1.jpg", author: "The Last Minute", license: "CC BY 2.0" },
     cams: [{ label: "Teahupoʻo", url: sf("Teahupoo"), source: "Surf-Forecast" }],
   },
   {
@@ -143,6 +162,7 @@ export const SPOTS: Spot[] = [
     offshoreFrom: 45,
     bigSwell: 2.5,
     blurb: "Der „Mexican Pipeline“: schwere Beachbreak-Barrels bei Süd-Swells.",
+    photo: { file: "Surf at Sunset - Zicatela Beach - Puerto Escondido - Oaxaca - Mexico (6533419239).jpg", author: "Adam Jones", license: "CC BY-SA 2.0" },
     cams: [{ label: "Puerto Escondido", url: sf("Puerto-Escondido"), source: "Surf-Forecast" }],
   },
 ];

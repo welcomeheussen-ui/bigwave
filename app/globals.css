@@ -192,3 +192,19 @@ main { max-width: 1280px; margin: 0 auto; padding: 0 clamp(1rem, 4vw, 2.5rem) 3r
 .cam__popup:hover { background: rgba(53, 208, 230, .25); }
 .cam__popup small { display: block; color: var(--muted); font-size: .8rem; }
 .cam__play--sm { width: 40px; height: 40px; font-size: 1rem; flex: none; }
+
+.hero__intro {
+  position: relative; border-radius: calc(var(--radius) + 6px); overflow: hidden; margin-bottom: 1.25rem;
+  padding: clamp(1.5rem, 5vw, 3.5rem) clamp(1.25rem, 4vw, 2.5rem) 2.5rem; min-height: 300px;
+  background-size: cover; background-position: center 40%; border: 1px solid var(--line);
+  display: flex; flex-direction: column; justify-content: flex-end;
+}
+.hero__intro h1 { max-width: 22ch; text-shadow: 0 2px 18px rgba(0,0,0,.5); }
+.hero__intro .lead { color: #d3e3f0; text-shadow: 0 1px 10px rgba(0,0,0,.6); margin-bottom: 0; }
+.hero__credit { position: absolute; right: .8rem; bottom: .4rem; }
+.hero__credit .credit { color: rgba(233,243,251,.75); margin: 0; }
+.cam__placeholder { background-size: cover; background-position: center; }
+.cam__placeholder span:not(.cam__play), .cam__placeholder small { text-shadow: 0 1px 8px rgba(0,0,0,.8); }
+.cam__placeholder small { color: #d3e3f0; }
+.credit { font-size: .72rem; color: var(--muted); margin: .35rem 0 0; }
+.credit a { color: inherit; }

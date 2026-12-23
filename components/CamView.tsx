@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { Cam } from "@/lib/spots";
+import { photoPage, photoUrl, type Cam, type Photo } from "@/lib/spots";
 
 /** Opens a cam in a small popup window next to the page; falls back to a normal link if popups are blocked. */
 function openPopup(e: React.MouseEvent<HTMLAnchorElement>, url: string) {
@@ -15,7 +15,7 @@ function openPopup(e: React.MouseEvent<HTMLAnchorElement>, url: string) {
   }
 }
 
-export function CamView({ cams, large = false, spotName }: { cams: Cam[]; large?: boolean; spotName: string }) {
+export function CamView({ cams, large = false, spotName, photo }: { cams: Cam[]; large?: boolean; spotName: string; photo?: Photo }) {
   const embeddable = cams.filter((c) => c.embed);
   const external = cams.filter((c) => !c.embed);
   const [active, setActive] = useState(0);
@@ -43,6 +43,7 @@ export function CamView({ cams, large = false, spotName }: { cams: Cam[]; large?
           target="_blank"
           rel="noopener noreferrer"
           onClick={(e) => external[0] && openPopup(e, external[0].url)}
+          style={photo ? { backgroundImage: `linear-gradient(180deg, rgba(4,14,26,.25), rgba(4,14,26,.8)), url("${photoUrl(photo, 960)}")` } : undefined}
         >
           <span className="cam__play" aria-hidden="true">▶</span>
           <span>Live-Cam bei {external[0]?.source} öffnen</span>
@@ -65,6 +66,8 @@ export function CamView({ cams, large = false, spotName }: { cams: Cam[]; large?
           </span>
         </a>
       )}
+
+      {!cam && photo && <PhotoCredit photo={photo} />}
 
       {embeddable.length > 1 && (
         <div className="cam__tabs" role="tablist" aria-label={`Kameras ${spotName}`}>
@@ -101,5 +104,17 @@ export function CamView({ cams, large = false, spotName }: { cams: Cam[]; large?
         </ul>
       )}
     </div>
+  );
+}
+
+export function PhotoCredit({ photo }: { photo: Photo }) {
+  return (
+    <p className="credit">
+      Foto:{" "}
+      <a href={photoPage(photo)} target="_blank" rel="noopener noreferrer">
+        {photo.author}
+      </a>
+      , {photo.license}, via Wikimedia Commons
+    </p>
   );
 }

@@ -2,9 +2,9 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useState } from "react";
-import { SPOTS } from "@/lib/spots";
+import { SPOTS, photoUrl } from "@/lib/spots";
 import { loadConditions, type SpotConditions } from "@/lib/conditions";
-import { CamView } from "./CamView";
+import { CamView, PhotoCredit } from "./CamView";
 import { ConditionPanel } from "./ConditionPanel";
 import { SwellChart } from "./SwellChart";
 import { RadarTable } from "./RadarTable";
@@ -47,10 +47,11 @@ export function Dashboard() {
   return (
     <>
       <section id="nazare" className="hero" aria-labelledby="nazare-title">
-        <div className="hero__intro">
+        <div className="hero__intro" style={{ backgroundImage: `linear-gradient(90deg, rgba(6,18,31,.92) 0%, rgba(6,18,31,.6) 55%, rgba(6,18,31,.15) 100%), url("${photoUrl(nazare.photo, 1600)}")` }}>
           <p className="eyebrow">Fokus-Spot · Portugal</p>
           <h1 id="nazare-title">Nazaré live: Cams, Bedingungen und die nächste grosse Welle</h1>
           <p className="lead">{nazare.blurb}</p>
+          <div className="hero__credit"><PhotoCredit photo={nazare.photo} /></div>
         </div>
         <div className="hero__grid">
           <CamView cams={nazare.cams} large spotName={nazare.name} />
@@ -136,7 +137,7 @@ function SpotCard({
           {spot.region}, {spot.country}
         </p>
       </header>
-      <CamView cams={spot.cams} spotName={spot.name} />
+      <CamView cams={spot.cams} spotName={spot.name} photo={spot.photo} />
       {data ? <ConditionPanel c={data} compact /> : <PanelSkeleton error={error} onRetry={onRetry} />}
       <p className="spot__blurb">{spot.blurb}</p>
     </article>
