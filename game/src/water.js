@@ -34,6 +34,7 @@ varying vec3 vWorld;
 varying vec3 vNormal;
 varying float vThin;
 varying float vFoam;
+varying vec3 vFace; // x: 0..1 Position am Face (0 = Kamm), y: Face-Maske, z: Schatten der Lippe
 ${noiseGLSL}
 
 vec3 skyCol(vec3 r){
@@ -62,15 +63,27 @@ vec4 shadeWater(vec3 Nb){
   // Durchscheinen: dünne Wellenlippe leuchtet türkis (Gegenlicht)
   float back = pow(max(dot(-V, uSunDir), 0.0), 2.0);
   vec3 water = mix(uDeep, uShallow, clamp(vThin * (0.55 + 0.6 * back), 0.0, 1.0));
+  // Face: Wasser wird hochgezogen -> vertikale Streifen und Schaumadern, dunkler Fuss
+  float streak = vnoise(vec2(p.x * 0.55, vFace.x * 2.2 + uTime * 0.55));
+  float streak2 = vnoise(vec2(p.x * 1.9 + 31.0, vFace.x * 5.0 + uTime * 0.9));
+  water *= 1.0 + vFace.y * ((streak - 0.5) * 0.45 + (streak2 - 0.5) * 0.25);
+  water = mix(water, uDeep * 0.55, vFace.y * smoothstep(0.45, 1.0, vFace.x) * 0.55);
+  water *= 1.0 - 0.5 * vFace.z;
   float diff = 0.65 + 0.35 * max(dot(N, uSunDir), 0.0);
-  vec3 col = mix(water * diff, refl, fres * 0.85);
+  vec3 col = mix(water * diff, refl, fres * 0.85 * (1.0 - 0.6 * vFace.z));
   float spec = pow(max(dot(R, uSunDir), 0.0), 220.0) * 2.5 * (1.0 - 0.7 * smoothstep(200.0, 800.0, camDist));
   col += vec3(1.0, 0.9, 0.75) * spec;
   // Schaum
   float f = fbm(p * 0.18 + vec2(0.0, uTime * 0.15));
   float lace = fbm(p * 0.6 - vec2(uTime * 0.1, 0.0));
   float foam = smoothstep(0.3, 0.85, vFoam * (0.45 + 0.9 * f) + (lace - 0.5) * 0.7 * min(vFoam, 1.0));
-  vec3 foamCol = vec3(0.92, 0.95, 0.97) * (0.8 + 0.2 * max(dot(normalize(Nb), uSunDir), 0.0));
+  // Schaumadern, die das Face hochlaufen
+  float veins = vnoise(vec2(p.x * 1.7 + streak * 1.5, vFace.x * 2.4 + uTime * 0.7));
+  float upper = 1.0 - smoothstep(0.15, 0.75, vFace.x);
+  foam += vFace.y * smoothstep(0.76, 0.9, veins) * (0.12 + 0.4 * streak2) * (0.2 + 0.8 * upper) * (1.0 - vFace.z);
+  // Schaum hat Struktur: Schattierung statt reinem Weiss
+  float foamShade = 0.78 + 0.22 * fbm(p * 1.3 + vec2(uTime * 0.3, 0.0));
+  vec3 foamCol = vec3(0.93, 0.96, 0.97) * foamShade * (0.8 + 0.2 * max(dot(normalize(Nb), uSunDir), 0.0)) * (1.0 - 0.3 * vFace.z);
   col = mix(col, foamCol, clamp(foam, 0.0, 1.0));
   // Nebel
   float dist = length(cameraPosition - vWorld);
@@ -105,6 +118,7 @@ varying vec3 vWorld;
 varying vec3 vNormal;
 varying float vThin;
 varying float vFoam;
+varying vec3 vFace; // x: 0..1 Position am Face (0 = Kamm), y: Face-Maske, z: Schatten der Lippe
 ${waveGLSL}
 // Klumpige Weisswasser-Walze (nur Optik, Physik ignoriert sie)
 float wwBump(float x, float d){
@@ -142,6 +156,14 @@ void main(){
   // feiner Schaum am Kamm grosser Wellen
   foam += smoothstep(0.9, 1.0, rel) * smoothstep(15.0, 30.0, Hx) * 0.35;
   vFoam = clamp(foam, 0.0, 1.4);
+  float sN = d / Wf;
+  float faceMask = smoothstep(-0.02, 0.05, sN) * (1.0 - smoothstep(0.85, 1.15, sN)) * smoothstep(4.0, 12.0, Hx) * (1.0 - broken);
+  // Schatten unter der werfenden Lippe
+  float Lc = 1.15 * uH + 20.0;
+  float thrown = 1.0 - clamp(u / Lc, 0.0, 1.0);
+  thrown = thrown * thrown * (3.0 - 2.0 * thrown);
+  float sh = step(0.0, u) * thrown * smoothstep(0.02, 0.12, sN) * (1.0 - smoothstep(0.7 * thrown, 0.86 * thrown + 0.02, sN));
+  vFace = vec3(sN, faceMask, sh);
   gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
 }
 `;
@@ -151,12 +173,14 @@ varying vec3 vWorld;
 varying vec3 vNormal;
 varying float vThin;
 varying float vFoam;
+varying vec3 vFace; // x: 0..1 Position am Face (0 = Kamm), y: Face-Maske, z: Schatten der Lippe
 void main(){
   vec4 wp = modelMatrix * vec4(position, 1.0);
   vWorld = wp.xyz;
   vNormal = vec3(0.0, 1.0, 0.0);
   vThin = 0.0;
   vFoam = 0.0;
+  vFace = vec3(0.0);
   gl_Position = projectionMatrix * viewMatrix * wp;
 }
 `;
@@ -168,12 +192,14 @@ varying vec3 vWorld;
 varying vec3 vNormal;
 varying float vThin;
 varying float vFoam;
+varying vec3 vFace; // x: 0..1 Position am Face (0 = Kamm), y: Face-Maske, z: Schatten der Lippe
 void main(){
   vec4 wp = modelMatrix * vec4(position, 1.0);
   vWorld = wp.xyz;
   vNormal = normalize(mat3(modelMatrix) * normal);
   vThin = aThin;
   vFoam = aFoam;
+  vFace = vec3(0.0);
   gl_Position = projectionMatrix * viewMatrix * wp;
 }
 `;

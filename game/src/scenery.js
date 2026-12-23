@@ -78,6 +78,35 @@ function noise2(x, y) {
   );
 }
 
+// Fels mit Gesteinsschichten, nassem dunklem Fuss und Flecken (prozedural im Shader)
+function cliffMaterial() {
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95 });
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWp;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec3 vWp;
+        float ch(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float cn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+          return mix(mix(ch(i), ch(i+vec2(1,0)), f.x), mix(ch(i+vec2(0,1)), ch(i+vec2(1,1)), f.x), f.y); }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        float along = vWp.x * 0.6 + vWp.z;
+        float warp = cn(vec2(along * 0.012, vWp.y * 0.03)) * 9.0;
+        float strata = cn(vec2(along * 0.004, (vWp.y + warp) * 0.42));
+        float fine = cn(vec2(along * 0.05, vWp.y * 1.6));
+        float cracks = smoothstep(0.62, 0.7, cn(vec2(along * 0.09, vWp.y * 0.08)));
+        float isRock = 1.0 - smoothstep(0.55, 0.8, diffuseColor.g / max(diffuseColor.r, 0.001) - 0.35);
+        vec3 ochre = vec3(0.62, 0.47, 0.27);
+        vec3 grey = vec3(0.36, 0.33, 0.3);
+        vec3 rockCol = mix(grey, ochre, smoothstep(0.3, 0.7, strata)) * (0.75 + 0.45 * fine) * (1.0 - 0.35 * cracks);
+        rockCol *= mix(0.45, 1.0, smoothstep(2.0, 16.0, vWp.y)); // nasser Fuss
+        diffuseColor.rgb = mix(diffuseColor.rgb, rockCol, isRock * 0.85);`);
+  };
+  return mat;
+}
+
 export function createScenery(env) {
   const group = new THREE.Group();
   const r = rand(42);
@@ -134,7 +163,7 @@ export function createScenery(env) {
   nonIndexed.setAttribute('color', new THREE.BufferAttribute(cols, 3));
   const cliff = new THREE.Mesh(
     nonIndexed,
-    new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95 })
+    cliffMaterial()
   );
   group.add(cliff);
 
@@ -165,8 +194,9 @@ export function createScenery(env) {
   const cap = new THREE.Mesh(new THREE.ConeGeometry(3.2, 3, 8), red);
   cap.position.set(6, 38.5, -10);
   fort.add(cap);
-  fort.position.set(965, topY - 6, -235);
+  fort.position.set(905, topY - 4, -250);
   fort.rotation.y = 0.3;
+  fort.scale.setScalar(1.5);
   group.add(fort);
 
   // --- Zuschauer an der Klippe ---

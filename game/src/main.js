@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { C, smooth, localH, frontWidth, waveHeight, surfaceY, waveGrad, setAllBroken, isAllBroken, lipLength, wwWidth } from './wave.js';
 import { createWater } from './water.js';
 import { createEnvironment, createSky, createScenery } from './scenery.js';
-import { createSurfer, createJetski, createRope, createSpray } from './actors.js';
+import { createSurfer, createJetski, createRope, createSpray, createTrail } from './actors.js';
 import { createInput } from './input.js';
 import { createAudio } from './audio.js';
 
@@ -13,6 +13,8 @@ const LEVELS = [
   { H: 32, name: 'XXL-Swell', note: 'Nur für Tow-in-Profis' },
   { H: 40, name: 'Monster', note: 'Weltrekord-Territorium' },
 ];
+const starsFor = (H, score) => (score >= 900 * H ? 3 : score >= 550 * H ? 2 : score >= 250 * H ? 1 : 0);
+const starStr = (n) => '★'.repeat(n) + '☆'.repeat(3 - n);
 const X_END = 700; // Ende des Rides vor der Landzunge
 const DEBUG = new URLSearchParams(location.search).has('debug');
 
@@ -33,7 +35,10 @@ scene.add(createScenery(env));
 const water = createWater(env);
 scene.add(water.group);
 const surfer = createSurfer();
+surfer.scale.setScalar(1.45); // etwas überlebensgross, damit man ihn auf 30 m Welle sieht
 scene.add(surfer);
+const trail = createTrail();
+scene.add(trail);
 const jetski = createJetski();
 scene.add(jetski);
 const rope = createRope();
@@ -91,7 +96,7 @@ function renderWaveList() {
     const b = document.createElement('button');
     b.className = 'wave-opt';
     b.setAttribute('aria-pressed', String(i === levelIndex));
-    b.innerHTML = `<b>${l.H} m</b><span>${l.name}</span><small>${best[l.H] ? 'Bestwert: ' + best[l.H].toLocaleString('de-CH') : l.note}</small>`;
+    b.innerHTML = `<b>${l.H} m</b><span>${l.name}</span><small>${best[l.H] ? starStr(starsFor(l.H, best[l.H])) + ' ' + best[l.H].toLocaleString('de-CH') : l.note}</small>`;
     b.onclick = () => { levelIndex = i; renderWaveList(); };
     list.appendChild(b);
   });
@@ -146,6 +151,7 @@ function startLevel(i) {
   S.combo = 1; S.comboTimer = 0; S.curlTime = 0; S.barrelRun = 0; S.snapArm = 0; S.snapCd = 0;
   S.R.picked = false;
   S.slamAt = null;
+  trail.reset();
   setAllBroken(false);
   setTouchMode('surf');
   ui.rescue.classList.add('hidden');
@@ -209,6 +215,11 @@ function showResults() {
   $('r-barrel').textContent = S.barrel.toFixed(1);
   $('r-airs').textContent = S.airs;
   $('r-best').textContent = Math.max(score, prev).toLocaleString('de-CH');
+  const stars = starsFor(L.H, score);
+  $('r-stars').textContent = starStr(stars);
+  $('r-stars').setAttribute('aria-label', `${stars} von 3 Sternen`);
+  const nextAt = [250, 550, 900][stars];
+  $('r-nextstar').textContent = stars < 3 ? `Nächster Stern ab ${(nextAt * L.H).toLocaleString('de-CH')} Punkten` : 'Maximale Wertung!';
   const next = $('b-next');
   const canNext = S.success && levelIndex < LEVELS.length - 1;
   next.classList.toggle('hidden', !canNext);
@@ -884,9 +895,8 @@ function updateCamera(dt) {
   const Wf = frontWidth(Hx, S.x - ws.breakX);
   const sz = ws.zc + S.d;
   if (S.phase === 'menu') {
-    const t = performance.now() / 1000;
-    camPos.set(250 + Math.sin(t * 0.05) * 60, 60, ws.zc + 260);
-    camLook.set(520, 25, ws.zc - 40);
+    camPos.copy(FORT_CAM);
+    camLook.set(ws.breakX + 70, ws.H * 0.45, ws.zc + 12);
   } else if (S.phase === 'intro') {
     placeIntroCamera(false);
   } else if (S.phase === 'rescue' || S.phase === 'saved') {
@@ -910,7 +920,7 @@ function updateCamera(dt) {
     camPos.set(S.x - 12 - H * 0.25, 3 + H * 0.2, ws.zc + Wf + 12 + H * 0.4);
     camLook.set(S.x + 10 + H * 0.2, S.y * 0.6 + H * 0.38, ws.zc + S.d * 0.4);
   }
-  const fixedCam = S.phase === 'intro' || (S.camMode === 3 && !['tow', 'rescue', 'saved'].includes(S.phase));
+  const fixedCam = S.phase === 'menu' || S.phase === 'intro' || (S.camMode === 3 && !['tow', 'rescue', 'saved'].includes(S.phase));
   if (S.phase === 'menu' || fixedCam) {
     camera.position.copy(camPos);
     if (S.phase === 'menu') lookCur.copy(camLook);
@@ -927,7 +937,7 @@ function updateCamera(dt) {
   if (fixedCam) {
     // Teleobjektiv: Welle füllt das Bild
     const dist = camera.position.distanceTo(lookCur);
-    fovT = THREE.MathUtils.clamp((2 * Math.atan((ws.H * 2.6) / dist) * 180) / Math.PI, 6, 40);
+    fovT = THREE.MathUtils.clamp((2 * Math.atan((ws.H * (S.phase === 'menu' ? 2.2 : 2.6)) / dist) * 180) / Math.PI, 6, 40);
   }
   if (Math.abs(camera.fov - fovT) > 0.05) {
     camera.fov += (fovT - camera.fov) * (fixedCam ? 1 : Math.min(1, dt * 2));
@@ -942,6 +952,7 @@ function updateCamera(dt) {
 
 function updateVisuals(dt) {
   const sz = ws.zc + S.d;
+  trail.update(dt, ws, S.phase === 'ride' ? S : null, (x, d) => surfaceY(ws, x, d));
   surfer.visible = S.phase !== 'menu';
   surfer.position.set(S.x, S.y, sz);
   if (S.phase === 'rescue' || (S.phase === 'done' && isAllBroken())) {
@@ -1001,10 +1012,14 @@ function frame(now) {
   if (!frozen) {
     if (S.phase === 'menu') {
       ws.t += dt;
-      ws.zc = -420 + Math.sin(ws.t * 0.02) * 10;
-      ws.H = 24;
-      ws.breakX = 380;
-      S.x = 520; S.d = 10;
+      // Endlos-Welle vor dem Fort als Hintergrund
+      const loop = ws.t % 20;
+      ws.zc = -560 + loop * C;
+      ws.H = 34;
+      ws.breakX = 150 + loop * 15;
+      S.x = ws.breakX + 60; S.d = 10; S.y = 0;
+      emitWaveSpray(dt);
+      spray.step(dt);
     }
     const gdt = S.phase === 'air' ? dt * 0.6 : dt; // Zeitlupe in der Luft
     update(gdt);

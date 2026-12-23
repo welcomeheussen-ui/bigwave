@@ -191,7 +191,9 @@ export function createSpray(max = 1400) {
       varying float vA;
       void main(){
         vec4 t = texture2D(uTex, gl_PointCoord);
-        gl_FragColor = vec4(vec3(0.97, 0.98, 1.0), t.a * 0.75 * vA);
+        // oben hell (Sonne), unten bläulich-grau: Gischt bekommt Volumen
+        vec3 c = mix(vec3(0.72, 0.8, 0.86), vec3(1.0, 0.99, 0.97), smoothstep(0.85, 0.15, gl_PointCoord.y));
+        gl_FragColor = vec4(c, t.a * 0.7 * vA);
         #include <colorspace_fragment>
       }`,
   });
@@ -227,4 +229,66 @@ export function createSpray(max = 1400) {
   };
   points.reset = () => { life.fill(0); size.fill(0); };
   return points;
+}
+
+// Weisse Spur, die das Brett ins Face schneidet (Koordinaten im Wellensystem: x, d)
+export function createTrail(max = 90) {
+  const pos = new Float32Array(max * 2 * 3);
+  const col = new Float32Array(max * 2 * 4);
+  const idx = [];
+  for (let i = 0; i < max - 1; i++) {
+    const a = i * 2;
+    idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 4));
+  geo.setIndex(idx);
+  const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+    vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
+  }));
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 2;
+  const pts = []; // {x, d, age, nx, nd}
+  let acc = 0;
+  const LIFE = 3.2;
+
+  mesh.reset = () => { pts.length = 0; geo.setDrawRange(0, 0); };
+  mesh.update = (dt, ws, S, yAt) => {
+    for (const p of pts) {
+      p.age += dt;
+      p.d -= 2.2 * dt; // Schaum wird das Face hochgezogen
+    }
+    while (pts.length && pts[0].age > LIFE) pts.shift();
+    if (S) {
+      acc += dt;
+      if (acc > 0.035) {
+        acc = 0;
+        pts.push({ x: S.x - Math.cos(S.th) * 1.3, d: S.d - Math.sin(S.th) * 1.3, age: 0, nx: -Math.sin(S.th), nd: Math.cos(S.th), v: S.v });
+        if (pts.length > max) pts.shift();
+      }
+    }
+    const n = pts.length;
+    for (let i = 0; i < n; i++) {
+      const p = pts[i];
+      const k = p.age / LIFE;
+      const w = 0.35 + k * 2.4;
+      const a = Math.min(1, p.v / 14) * (1 - k) * (1 - k) * 0.85 * Math.min(1, (n - 1 - i) / 3 + 0.3);
+      for (let sgn = 0; sgn < 2; sgn++) {
+        const o = sgn ? w : -w;
+        const x = p.x + p.nx * o, d = p.d + p.nd * o;
+        const j = i * 2 + sgn;
+        pos[j * 3] = x;
+        pos[j * 3 + 1] = yAt(x, Math.max(d, 0.05)) + 0.12;
+        pos[j * 3 + 2] = ws.zc + d;
+        col[j * 4] = col[j * 4 + 1] = col[j * 4 + 2] = 1;
+        col[j * 4 + 3] = a;
+      }
+    }
+    geo.attributes.position.needsUpdate = true;
+    geo.attributes.color.needsUpdate = true;
+    geo.setDrawRange(0, Math.max(0, (n - 1) * 6));
+  };
+  return mesh;
 }
