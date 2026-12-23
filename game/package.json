@@ -1,0 +1,17 @@
+{
+  "name": "bigwave-game",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Nazaré Big Wave – 3D-Surfspiel (Three.js), wird nach public/game gebaut",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "dev": "node build.mjs --watch"
+  },
+  "dependencies": {
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  }
+}
