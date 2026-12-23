@@ -35,7 +35,7 @@
     #barrel { position: absolute; left: 50%; top: 12%; transform: translateX(-50%); font-weight: 800; font-size: 22px; color: #9ff3ff; text-shadow: 0 0 12px rgba(0,180,255,.8); }
     #danger { position: absolute; inset: 0; box-shadow: inset 0 0 0 0 rgba(255,60,60,0); transition: box-shadow .2s; }
     .overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 18px;
-      background: radial-gradient(ellipse at center, rgba(6,22,34,.55), rgba(6,22,34,.88)); overflow: auto; }
+      background: radial-gradient(ellipse at center, rgba(6,22,34,.25), rgba(6,22,34,.7)); overflow: auto; }
     .card { background: var(--panel); border: 1px solid rgba(255,255,255,.12); border-radius: 18px; padding: 26px 26px 22px; width: min(560px, 100%); box-shadow: 0 20px 60px rgba(0,0,0,.45); backdrop-filter: blur(8px); }
     .card h1 { margin: 0 0 4px; font-size: clamp(28px, 5vw, 40px); line-height: 1.05; }
     .card h2 { margin: 0 0 6px; font-size: 28px; }
@@ -65,6 +65,13 @@
     .tbtn.big { width: 96px; height: 96px; font-size: 17px; background: rgba(255,106,26,.55); }
     .tbtn.small { font-size: 14px; }
     .tbtn.active { background: rgba(255,255,255,.35); }
+    #r-stars { font-size: 38px; letter-spacing: 6px; color: #ffc53d; line-height: 1.1; margin: 2px 0 4px; }
+    .nextstar { font-size: 13px; opacity: .7 !important; margin-top: -8px !important; }
+    .wave-opt small { color: #ffd98a; opacity: .95; }
+    #grade { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(ellipse at 50% 45%, rgba(0,0,0,0) 55%, rgba(4,14,22,.42) 100%), linear-gradient(180deg, rgba(255,214,170,.06), rgba(20,60,80,.08)); }
+    details.help { margin-top: 14px; }
+    details.help summary { cursor: pointer; font-weight: 700; font-size: 14px; padding: 6px 0; }
+    details.help .controls { margin-top: 6px; }
     #c-combo.hot { background: rgba(255,106,26,.8); }
     #c-combo.hot b { color: #fff; }
     #progress { position: absolute; left: 50%; transform: translateX(-50%); top: max(14px, env(safe-area-inset-top)); width: min(300px, 28vw); }
@@ -126,6 +133,7 @@
       <div class="legend"><span>zu früh</span><span>gut</span><span>perfekt</span><span>spät</span></div>
     </div>
   </div>
+  <div id="grade" aria-hidden="true"></div>
   <div id="fade" aria-hidden="true"></div>
   <div id="topright" class="hidden">
     <button class="iconbtn" id="b-cam" title="Kamera wechseln (C)">🎥<span class="lbl"> Kamera</span></button>
@@ -154,15 +162,18 @@
         <button class="btn" id="b-start">Los geht’s</button>
         <a class="back" href="/" target="_top">← Zurück zu den Live-Cams</a>
       </div>
-      <div class="controls">
-        <span><kbd>↑</kbd><kbd>↓</kbd> / <kbd>W</kbd><kbd>S</kbd></span><span>Die Welle hoch / runter carven (auch <kbd>←</kbd><kbd>→</kbd>)</span>
-        <span><kbd>Leertaste</kbd></span><span>Seil loslassen · in der Luft: 360°-Spin</span>
-        <span><kbd>Shift</kbd></span><span>Ducken: mehr Speed, weniger Lenkung</span>
-        <span><kbd>C</kbd> <kbd>M</kbd> <kbd>P</kbd></span><span>Kamera · Ton · Pause</span>
-        <span>🚤</span><span>Nach einem Sturz: Rette den Surfer mit dem Jetski, bevor die nächste Welle kommt (<kbd>←</kbd><kbd>→</kbd> lenken, <kbd>↑</kbd> Gas, <kbd>↓</kbd> Bremse)</span>
-        <span>🔥</span><span>Snaps, Barrels, Airs und Curl-Riding erhöhen die Combo bis ×5</span>
-        <span>📱</span><span>Auf dem Handy: Buttons unten links und rechts</span>
-      </div>
+      <details class="help">
+        <summary>Steuerung und Tipps</summary>
+        <div class="controls">
+          <span><kbd>↑</kbd><kbd>↓</kbd> / <kbd>W</kbd><kbd>S</kbd></span><span>Die Welle hoch / runter carven (auch <kbd>←</kbd><kbd>→</kbd>)</span>
+          <span><kbd>Leertaste</kbd></span><span>Seil loslassen · in der Luft: 360°-Spin</span>
+          <span><kbd>Shift</kbd></span><span>Ducken: mehr Speed, weniger Lenkung</span>
+          <span><kbd>C</kbd> <kbd>M</kbd> <kbd>P</kbd></span><span>Kamera · Ton · Pause</span>
+          <span>🚤</span><span>Nach einem Sturz: Rette den Surfer mit dem Jetski, bevor die nächste Welle kommt (<kbd>←</kbd><kbd>→</kbd> lenken, <kbd>↑</kbd> Gas, <kbd>↓</kbd> Bremse)</span>
+          <span>🔥</span><span>Snaps, Barrels, Airs und Curl-Riding erhöhen die Combo bis ×5</span>
+          <span>📱</span><span>Auf dem Handy: Buttons unten links und rechts</span>
+        </div>
+      </details>
     </div>
   </div>
 
@@ -180,7 +191,9 @@
     <div class="card">
       <div class="kicker" id="r-kicker">Ergebnis</div>
       <h2 id="r-title">Ride geschafft!</h2>
+      <div id="r-stars" role="img" aria-label="0 von 3 Sternen">☆☆☆</div>
       <p id="r-reason"></p>
+      <p id="r-nextstar" class="nextstar"></p>
       <div class="results">
         <div><small>Punkte</small><b id="r-score">0</b></div>
         <div><small>Top-Speed</small><b id="r-speed">0</b> km/h</div>

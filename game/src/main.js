@@ -1,18 +1,20 @@
 import * as THREE from 'three';
-import { C, smooth, localH, frontWidth, waveHeight, surfaceY, waveGrad, setAllBroken, isAllBroken } from './wave.js';
+import { C, smooth, localH, frontWidth, waveHeight, surfaceY, waveGrad, setAllBroken, isAllBroken, lipLength, wwWidth } from './wave.js';
 import { createWater } from './water.js';
 import { createEnvironment, createSky, createScenery } from './scenery.js';
-import { createSurfer, createJetski, createRope, createSpray } from './actors.js';
+import { createSurfer, createJetski, createRope, createSpray, createTrail } from './actors.js';
 import { createInput } from './input.js';
 import { createAudio } from './audio.js';
 
 // ---------------------------------------------------------------- Setup
 const LEVELS = [
-  { H: 12, name: 'Aufwärmen', note: 'Gutmütige Schulter' },
-  { H: 18, name: 'Grosser Tag', note: 'Die Lippe wird schneller' },
-  { H: 24, name: 'XXL-Swell', note: 'Nur für Tow-in-Profis' },
-  { H: 30, name: 'Monster', note: 'Weltrekord-Territorium' },
+  { H: 20, name: 'Guter Tag', note: 'Zum Eingewöhnen' },
+  { H: 26, name: 'Grosser Tag', note: 'Die Lippe wird schneller' },
+  { H: 32, name: 'XXL-Swell', note: 'Nur für Tow-in-Profis' },
+  { H: 40, name: 'Monster', note: 'Weltrekord-Territorium' },
 ];
+const starsFor = (H, score) => (score >= 900 * H ? 3 : score >= 550 * H ? 2 : score >= 250 * H ? 1 : 0);
+const starStr = (n) => '★'.repeat(n) + '☆'.repeat(3 - n);
 const X_END = 700; // Ende des Rides vor der Landzunge
 const DEBUG = new URLSearchParams(location.search).has('debug');
 
@@ -33,12 +35,15 @@ scene.add(createScenery(env));
 const water = createWater(env);
 scene.add(water.group);
 const surfer = createSurfer();
+surfer.scale.setScalar(1.45); // etwas überlebensgross, damit man ihn auf 30 m Welle sieht
 scene.add(surfer);
+const trail = createTrail();
+scene.add(trail);
 const jetski = createJetski();
 scene.add(jetski);
 const rope = createRope();
 scene.add(rope);
-const spray = createSpray(1800);
+const spray = createSpray(3400);
 scene.add(spray);
 // Markierung über dem Surfer im Wasser
 const buoy = new THREE.Group();
@@ -91,7 +96,7 @@ function renderWaveList() {
     const b = document.createElement('button');
     b.className = 'wave-opt';
     b.setAttribute('aria-pressed', String(i === levelIndex));
-    b.innerHTML = `<b>${l.H} m</b><span>${l.name}</span><small>${best[l.H] ? 'Bestwert: ' + best[l.H].toLocaleString('de-CH') : l.note}</small>`;
+    b.innerHTML = `<b>${l.H} m</b><span>${l.name}</span><small>${best[l.H] ? starStr(starsFor(l.H, best[l.H])) + ' ' + best[l.H].toLocaleString('de-CH') : l.note}</small>`;
     b.onclick = () => { levelIndex = i; renderWaveList(); };
     list.appendChild(b);
   });
@@ -145,6 +150,8 @@ function startLevel(i) {
   S.shake = 0;
   S.combo = 1; S.comboTimer = 0; S.curlTime = 0; S.barrelRun = 0; S.snapArm = 0; S.snapCd = 0;
   S.R.picked = false;
+  S.slamAt = null;
+  trail.reset();
   setAllBroken(false);
   setTouchMode('surf');
   ui.rescue.classList.add('hidden');
@@ -181,9 +188,9 @@ function endRide(success, title, reason) {
   if (!success) {
     audio.crash();
     S.shake = 1;
-    S.wipeVel.set(S.v * 0.3, 4, C + 6);
-    S.wipeRot.set(3 + Math.random() * 3, 2, 5 + Math.random() * 4);
-    burst(S.x, S.y, ws.zc + S.d, 160, 9);
+    S.wipeVel.set(S.v * 0.25, -9, C + 4); // von oben unter Wasser gedrückt
+    S.wipeRot.set(4 + Math.random() * 3, 2, 6 + Math.random() * 4);
+    slam(S.x, S.y, ws.zc + S.d);
   }
   flash(title, reason, 2.4);
 }
@@ -208,6 +215,11 @@ function showResults() {
   $('r-barrel').textContent = S.barrel.toFixed(1);
   $('r-airs').textContent = S.airs;
   $('r-best').textContent = Math.max(score, prev).toLocaleString('de-CH');
+  const stars = starsFor(L.H, score);
+  $('r-stars').textContent = starStr(stars);
+  $('r-stars').setAttribute('aria-label', `${stars} von 3 Sternen`);
+  const nextAt = [250, 550, 900][stars];
+  $('r-nextstar').textContent = stars < 3 ? `Nächster Stern ab ${(nextAt * L.H).toLocaleString('de-CH')} Punkten` : 'Maximale Wertung!';
   const next = $('b-next');
   const canNext = S.success && levelIndex < LEVELS.length - 1;
   next.classList.toggle('hidden', !canNext);
@@ -244,9 +256,9 @@ $('b-menu').onclick = toMenu;
 $('b-quit').onclick = toMenu;
 $('b-resume').onclick = () => setPaused(false);
 $('b-pause').onclick = () => setPaused(!S.paused);
-const camNames = ['Strand-Kamera', 'Verfolger', 'Drohne von vorne'];
+const camNames = ['Strand-Kamera', 'Verfolger', 'Drohne von vorne', 'Leuchtturm (Fort)'];
 function toggleCam() {
-  S.camMode = (S.camMode + 1) % 3;
+  S.camMode = (S.camMode + 1) % camNames.length;
   flash('', camNames[S.camMode], 1);
 }
 $('b-cam').onclick = toggleCam;
@@ -262,6 +274,27 @@ input.on('Escape', () => setPaused(!S.paused));
 document.addEventListener('visibilitychange', () => { if (document.hidden) setPaused(true); });
 
 // ---------------------------------------------------------------- Gischt
+// Die Lippe kracht von oben auf den Surfer: Wasser stürzt herab, dann Explosion
+function slam(x, y, z) {
+  const H = localH(ws, x) || ws.H;
+  // Wasservorhang stürzt von oben herab …
+  for (let i = 0; i < 220; i++) {
+    const t = Math.random();
+    spray.emit(x + (Math.random() - 0.5) * 12, y + H * (0.45 + 0.65 * t), z + (Math.random() - 0.5) * 6,
+      (Math.random() - 0.5) * 2, -12 - Math.random() * 10, C + 2 + Math.random() * 3,
+      1.5 + Math.random() * 2.5, 0.5 + Math.random() * 0.6);
+  }
+  // … und explodiert kurz danach beim Aufprall
+  S.slamAt = { x, y, z, H, t: 0.35 };
+}
+function slamExplode(e) {
+  for (let i = 0; i < 220; i++) {
+    spray.emit(e.x + (Math.random() - 0.5) * 10, e.y, e.z + (Math.random() - 0.5) * 8,
+      (Math.random() - 0.5) * 14, 4 + Math.random() * e.H * 0.75, C + Math.random() * 10,
+      2.5 + Math.random() * e.H * 0.2, 1.4 + Math.random() * 2);
+  }
+}
+
 function burst(x, y, z, n, power) {
   for (let i = 0; i < n; i++) {
     spray.emit(x + (Math.random() - 0.5) * 3, y + Math.random() * 2, z + (Math.random() - 0.5) * 3,
@@ -277,7 +310,7 @@ function emitWaveSpray(dt) {
     // anrollende Weisswasser-Walze rund um die Kamera
     emitAcc.ww += dt * 420;
     const Hx = 0.4 * H;
-    const Wf = (0.9 * Hx + 6) * 2.6;
+    const Wf = wwWidth(H);
     while (emitAcc.ww > 1) {
       emitAcc.ww--;
       const x = camera.position.x + (Math.random() - 0.5) * 320;
@@ -288,20 +321,34 @@ function emitWaveSpray(dt) {
     }
     return;
   }
-  const Lc = 0.9 * H + 14;
+  const Lc = lipLength(H);
   const sc = 0.4 + H / 30;
   // Aufprall der Lippe
-  emitAcc.lip += dt * 260 * sc;
+  emitAcc.lip += dt * 380 * sc;
   while (emitAcc.lip > 1) {
     emitAcc.lip--;
-    const u = Math.random() * Lc * 0.35;
+    // Explosion dort, wo die Lippe aufschlägt: riesige Gischtwolke
+    const u = Math.pow(Math.random(), 1.5) * Lc * 0.3;
     const x = ws.breakX + u;
     const Hx = localH(ws, x);
     const Wf = frontWidth(Hx, u);
-    const d = 0.58 * Wf;
+    const d = 0.82 * Wf * (0.85 + Math.random() * 0.2);
     const y = waveHeight(ws, x, d);
-    spray.emit(x, y, ws.zc + d, (Math.random() - 0.5) * 4, 4 + Math.random() * Hx * 0.5, C + Math.random() * 6,
-      2.5 + Math.random() * Hx * 0.18, 1 + Math.random() * 1.2);
+    const big = Math.random() < 0.35;
+    spray.emit(x, y, ws.zc + d, (Math.random() - 0.5) * 6, 5 + Math.random() * Hx * (big ? 0.9 : 0.45), C + 2 + Math.random() * 8,
+      3 + Math.random() * Hx * (big ? 0.34 : 0.18), 1.2 + Math.random() * (big ? 2.2 : 1.2));
+  }
+  // Wasser, das von der Lippenkante herunterregnet
+  emitAcc.curtain = (emitAcc.curtain || 0) + dt * 120 * sc;
+  while (emitAcc.curtain > 1) {
+    emitAcc.curtain--;
+    const u = Math.random() * Lc * 0.6;
+    const x = ws.breakX + u;
+    const Hx = localH(ws, x);
+    const Wf = frontWidth(Hx, u);
+    const a = 1 - u / Lc;
+    spray.emit(x, Hx * (1 + 0.3 * a), ws.zc + 0.5 * Wf * a, (Math.random() - 0.5) * 2, -2 - Math.random() * 4, C + 3 + Math.random() * 3,
+      1 + Math.random() * 2, 0.6 + Math.random() * 0.6);
   }
   // Weisswasser-Walze
   emitAcc.ww += dt * 220 * sc;
@@ -311,10 +358,10 @@ function emitWaveSpray(dt) {
     const x = ws.breakX + u;
     const Hx = localH(ws, x);
     const Wf = frontWidth(Hx, u);
-    const d = Math.random() * Wf * 0.5;
+    const d = Math.random() * Wf * 0.6;
     const y = waveHeight(ws, x, d);
-    spray.emit(x, y + 1, ws.zc + d, (Math.random() - 0.5) * 3, 2 + Math.random() * 5, C + Math.random() * 3,
-      3 + Math.random() * Hx * 0.22, 1.2 + Math.random() * 1.4);
+    spray.emit(x, y + 1, ws.zc + d, (Math.random() - 0.5) * 3, 3 + Math.random() * Hx * 0.3, C + Math.random() * 3,
+      3 + Math.random() * Hx * 0.3, 1.4 + Math.random() * 1.8);
   }
   // Ablandiger Wind bläst Gischt vom Kamm ("Mähne")
   emitAcc.crest += dt * 120 * sc;
@@ -324,8 +371,8 @@ function emitWaveSpray(dt) {
     const x = ws.breakX + u;
     const Hx = localH(ws, x);
     if (Hx < 9) continue;
-    spray.emit(x, Hx + 0.5, ws.zc + 1, (Math.random() - 0.5) * 2, 1 + Math.random() * 3, -4 - Math.random() * 5,
-      0.8 + Math.random() * 1.4, 0.5 + Math.random() * 0.6);
+    spray.emit(x, Hx + 0.5, ws.zc + 1, (Math.random() - 0.5) * 2, 2 + Math.random() * 5, -6 - Math.random() * 8,
+      1 + Math.random() * 2.2, 0.7 + Math.random() * 0.9);
   }
 }
 
@@ -410,12 +457,13 @@ function rideStep(h) {
   S.y = surfaceY(ws, S.x, S.d);
 
   // Barrel / Lippe
-  const Lc = 0.9 * H + 14;
-  const inTubeX = u > 0.5 && u < 0.45 * Lc;
+  const Lc = lipLength(H);
+  const inTubeX = u > 0.5 && u < 0.5 * Lc;
   S.inBarrel = false;
   if (inTubeX) {
-    if (sN < 0.18) return endRide(false, 'Wipeout!', 'Die Lippe hat dich von oben erwischt.');
-    if (sN < 0.6) S.inBarrel = true;
+    if (sN < 0.2) return endRide(false, 'Wipeout!', 'Die Lippe ist dir von oben auf den Kopf gekracht.');
+    if (sN > 0.7 && sN < 0.95 && u < 0.22 * Lc) return endRide(false, 'Wipeout!', 'Genau dort, wo die Lippe einschlägt – voll von oben getroffen.');
+    if (sN < 0.68) S.inBarrel = true;
   }
   if (S.inBarrel) {
     S.barrel += h;
@@ -464,7 +512,7 @@ function rideStep(h) {
 
 function commonChecks(u, sN, Lc) {
   if (S.phase !== 'ride' && S.phase !== 'air') return;
-  if (u < 0.5) return endRide(false, 'Wipeout!', 'Das Weisswasser hat dich eingeholt. Mehr Speed durch Auf-und-ab-Carven!');
+  if (u < 0.5) return endRide(false, 'Wipeout!', 'Die Lippe hat dich eingeholt und von oben begraben. Mehr Speed durch Auf-und-ab-Carven!');
   if (S.d < -1.5) {
     if (u < Lc) return endRide(false, 'Wipeout!', 'Über die Fälle gezogen – zu weit oben am Curl.');
     return endRide(true, 'Über den Kamm', 'Du bist hinten über die Welle rausgefahren. Ride beendet.');
@@ -487,7 +535,7 @@ function airStep(h) {
   if (S.spin < S.spinTarget) S.spin = Math.min(S.spinTarget, S.spin + 1.6 * h);
   const ground = surfaceY(ws, S.x, S.d);
   const u = S.x - ws.breakX;
-  const Lc = 0.9 * ws.H + 14;
+  const Lc = lipLength(ws.H);
   if (S.y <= ground && S.vy < 0) {
     S.y = ground;
     const unfinished = S.spinTarget - S.spin;
@@ -606,6 +654,10 @@ function update(dt) {
         (Math.random() - 0.5) * 3, 1 + Math.random() * 3, C + (Math.random() - 0.5) * 3, 1 + Math.random(), 0.6 + Math.random() * 0.5);
     }
   }
+  if (S.slamAt) {
+    S.slamAt.t -= dt;
+    if (S.slamAt.t <= 0) { slamExplode(S.slamAt); S.slamAt = null; }
+  }
   emitWaveSpray(dt);
   spray.step(dt);
 
@@ -653,7 +705,7 @@ function setTouchMode(mode) {
 function whitewaterFront() {
   // vordere Kante der anrollenden Weisswasser-Walze (Welt-z)
   const Hx = 0.4 * ws.H;
-  return ws.zc + 0.8 * (0.9 * Hx + 6) * 2.6;
+  return ws.zc + 0.8 * wwWidth(ws.H);
 }
 
 function setupRescue() {
@@ -819,10 +871,15 @@ function orientOnSurface(obj, x, d, th, extraRoll = 0, upright = 0) {
   if (extraRoll) obj.rotateX(extraRoll);
 }
 
+// Blick vom Fort São Miguel Arcanjo – die klassische Nazaré-Perspektive
+const FORT_CAM = new THREE.Vector3(835, 140, -235);
+function fortView() {
+  camPos.copy(FORT_CAM);
+  camLook.set(S.x + 10, Math.max(S.y, 0) * 0.6 + ws.H * 0.25, ws.zc + Math.max(S.d, 0) * 0.5);
+}
 function placeIntroCamera(snap) {
-  const H = ws.H;
-  camPos.set(S.x - 60 - H, 30 + H * 1.1, ws.zc + 170 + H * 2);
-  camLook.set(S.x + 90, H * 0.4, ws.zc);
+  camPos.copy(FORT_CAM);
+  camLook.set(ws.breakX + 60, ws.H * 0.45, ws.zc + 10);
   if (snap) {
     camera.position.copy(camPos);
     camera.lookAt(camLook);
@@ -838,9 +895,8 @@ function updateCamera(dt) {
   const Wf = frontWidth(Hx, S.x - ws.breakX);
   const sz = ws.zc + S.d;
   if (S.phase === 'menu') {
-    const t = performance.now() / 1000;
-    camPos.set(250 + Math.sin(t * 0.05) * 60, 60, ws.zc + 260);
-    camLook.set(520, 25, ws.zc - 40);
+    camPos.copy(FORT_CAM);
+    camLook.set(ws.breakX + 70, ws.H * 0.45, ws.zc + 12);
   } else if (S.phase === 'intro') {
     placeIntroCamera(false);
   } else if (S.phase === 'rescue' || S.phase === 'saved') {
@@ -854,16 +910,21 @@ function updateCamera(dt) {
   } else if (S.camMode === 1 && S.phase !== 'wipeout') {
     camPos.set(S.x - Math.cos(S.th) * 13, S.y + 5, sz - Math.sin(S.th) * 13 - 2);
     camLook.set(S.x + Math.cos(S.th) * 14, S.y + 1, sz + Math.sin(S.th) * 14);
+  } else if (S.camMode === 3) {
+    fortView();
   } else if (S.camMode === 2 && S.phase !== 'wipeout') {
     camPos.set(S.x + 35 + H, H * 1.3 + 18, ws.zc + Wf + 30 + H);
     camLook.set(S.x - 8, S.y * 0.7, sz);
   } else {
-    camPos.set(S.x - 14 - H * 0.3, 5 + H * 0.45, ws.zc + Wf + 16 + H * 0.55);
-    camLook.set(S.x + 12 + H * 0.2, S.y * 0.55 + H * 0.2, ws.zc + S.d * 0.5);
+    // tief über dem Wasser, nach oben blickend: die Welle türmt sich auf
+    camPos.set(S.x - 12 - H * 0.25, 3 + H * 0.2, ws.zc + Wf + 12 + H * 0.4);
+    camLook.set(S.x + 10 + H * 0.2, S.y * 0.6 + H * 0.38, ws.zc + S.d * 0.4);
   }
-  if (S.phase === 'menu') {
+  const fixedCam = S.phase === 'menu' || S.phase === 'intro' || (S.camMode === 3 && !['tow', 'rescue', 'saved'].includes(S.phase));
+  if (S.phase === 'menu' || fixedCam) {
     camera.position.copy(camPos);
-    lookCur.copy(camLook);
+    if (S.phase === 'menu') lookCur.copy(camLook);
+    else lookCur.lerp(camLook, 1 - Math.exp(-dt * 4));
   } else {
     camera.position.lerp(camPos, k);
     lookCur.lerp(camLook, k);
@@ -872,9 +933,14 @@ function updateCamera(dt) {
   const minY = surfaceY(ws, camera.position.x, camera.position.z - ws.zc) + 2;
   if (camera.position.y < minY) camera.position.y = minY;
   camera.lookAt(lookCur);
-  const fovT = baseFov + (S.phase === 'ride' || S.phase === 'air' ? Math.max(0, S.v - 14) * 0.35 : 0);
+  let fovT = baseFov + (S.phase === 'ride' || S.phase === 'air' ? Math.max(0, S.v - 14) * 0.35 : 0);
+  if (fixedCam) {
+    // Teleobjektiv: Welle füllt das Bild
+    const dist = camera.position.distanceTo(lookCur);
+    fovT = THREE.MathUtils.clamp((2 * Math.atan((ws.H * (S.phase === 'menu' ? 2.2 : 2.6)) / dist) * 180) / Math.PI, 6, 40);
+  }
   if (Math.abs(camera.fov - fovT) > 0.05) {
-    camera.fov += (fovT - camera.fov) * Math.min(1, dt * 2);
+    camera.fov += (fovT - camera.fov) * (fixedCam ? 1 : Math.min(1, dt * 2));
     camera.updateProjectionMatrix();
   }
   if (S.shake > 0) {
@@ -886,6 +952,7 @@ function updateCamera(dt) {
 
 function updateVisuals(dt) {
   const sz = ws.zc + S.d;
+  trail.update(dt, ws, S.phase === 'ride' ? S : null, (x, d) => surfaceY(ws, x, d));
   surfer.visible = S.phase !== 'menu';
   surfer.position.set(S.x, S.y, sz);
   if (S.phase === 'rescue' || (S.phase === 'done' && isAllBroken())) {
@@ -932,7 +999,7 @@ function updateVisuals(dt) {
     rope.setEnds(hand, tmpV);
   }
 
-  water.update(ws, camera.position.x, camera.position.z);
+  water.update(ws, S.x, camera.position.x, camera.position.z);
   sky.position.copy(camera.position);
 }
 
@@ -945,10 +1012,14 @@ function frame(now) {
   if (!frozen) {
     if (S.phase === 'menu') {
       ws.t += dt;
-      ws.zc = -420 + Math.sin(ws.t * 0.02) * 10;
-      ws.H = 24;
-      ws.breakX = 380;
-      S.x = 520; S.d = 10;
+      // Endlos-Welle vor dem Fort als Hintergrund
+      const loop = ws.t % 20;
+      ws.zc = -560 + loop * C;
+      ws.H = 34;
+      ws.breakX = 150 + loop * 15;
+      S.x = ws.breakX + 60; S.d = 10; S.y = 0;
+      emitWaveSpray(dt);
+      spray.step(dt);
     }
     const gdt = S.phase === 'air' ? dt * 0.6 : dt; // Zeitlupe in der Luft
     update(gdt);
