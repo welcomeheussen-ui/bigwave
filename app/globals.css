@@ -183,3 +183,12 @@ main { max-width: 1280px; margin: 0 auto; padding: 0 clamp(1rem, 4vw, 2.5rem) 3r
   .cond__big { font-size: 2.6rem; }
   html { scroll-padding-top: 100px; }
 }
+
+.cam__popup {
+  display: flex; align-items: center; gap: .8rem; margin-top: .7rem; padding: .7rem .9rem;
+  background: linear-gradient(90deg, rgba(53, 208, 230, .18), rgba(53, 208, 230, .05));
+  border: 1px solid var(--accent); border-radius: var(--radius); color: var(--text); text-decoration: none;
+}
+.cam__popup:hover { background: rgba(53, 208, 230, .25); }
+.cam__popup small { display: block; color: var(--muted); font-size: .8rem; }
+.cam__play--sm { width: 40px; height: 40px; font-size: 1rem; flex: none; }
