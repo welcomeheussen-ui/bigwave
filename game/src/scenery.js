@@ -12,12 +12,12 @@ function rand(seed) {
 }
 
 export function createEnvironment() {
-  const sunDir = new THREE.Vector3(0.35, 0.32, -1).normalize();
+  const sunDir = new THREE.Vector3(0.4, 0.24, -1).normalize();
   return {
     sunDir,
-    skyTop: new THREE.Color('#3f7fc4'),
-    skyHorizon: new THREE.Color('#cfe0ea'),
-    fogColor: new THREE.Color('#c3d6e0'),
+    skyTop: new THREE.Color('#5a87b3'),
+    skyHorizon: new THREE.Color('#d5dde1'),
+    fogColor: new THREE.Color('#c8d2d7'),
     fogNear: 260,
     fogFar: 2600,
   };

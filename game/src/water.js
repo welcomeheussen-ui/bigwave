@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { waveGLSL, waveHeight, localH, frontWidth, shoulder, isAllBroken } from './wave.js';
+import { waveGLSL, waveHeight, localH, frontWidth, shoulder, isAllBroken, lipLength } from './wave.js';
 
 const noiseGLSL = /* glsl */ `
 float hash12(vec2 p){
@@ -50,7 +50,9 @@ vec4 shadeWater(vec3 Nb){
   // feine Kräuselung
   float n1 = vnoise(p * 0.35 + vec2(uTime * 0.6, uTime * 0.2));
   float n2 = vnoise(p * 0.9 - vec2(uTime * 0.4, -uTime * 0.7));
-  N = normalize(N + vec3(n1 - 0.5, 0.0, n2 - 0.5) * 0.22);
+  float camDist = length(cameraPosition - vWorld);
+  float rip = 0.22 * (1.0 - smoothstep(120.0, 650.0, camDist));
+  N = normalize(N + vec3(n1 - 0.5, 0.0, n2 - 0.5) * rip);
   vec3 V = normalize(cameraPosition - vWorld);
   float ndv = max(dot(N, V), 0.0);
   float fres = 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
@@ -62,7 +64,7 @@ vec4 shadeWater(vec3 Nb){
   vec3 water = mix(uDeep, uShallow, clamp(vThin * (0.55 + 0.6 * back), 0.0, 1.0));
   float diff = 0.65 + 0.35 * max(dot(N, uSunDir), 0.0);
   vec3 col = mix(water * diff, refl, fres * 0.85);
-  float spec = pow(max(dot(R, uSunDir), 0.0), 220.0) * 2.5;
+  float spec = pow(max(dot(R, uSunDir), 0.0), 220.0) * 2.5 * (1.0 - 0.7 * smoothstep(200.0, 800.0, camDist));
   col += vec3(1.0, 0.9, 0.75) * spec;
   // Schaum
   float f = fbm(p * 0.18 + vec2(0.0, uTime * 0.15));
@@ -87,8 +89,8 @@ function baseUniforms(env) {
     uAllBroken: { value: 0 },
     uCenterX: { value: 0 },
     uSunDir: { value: env.sunDir },
-    uDeep: { value: new THREE.Color('#0f4862') },
-    uShallow: { value: new THREE.Color('#2fb5b0') },
+    uDeep: { value: new THREE.Color('#0d3a40') },
+    uShallow: { value: new THREE.Color('#4aa697') },
     uSkyTop: { value: env.skyTop },
     uSkyHorizon: { value: env.skyHorizon },
     uFogColor: { value: env.fogColor },
@@ -257,18 +259,20 @@ export function createWater(env) {
   far.frustumCulled = false;
   far.renderOrder = -1;
 
-  // Brechende Lippe (Curl), wird pro Frame auf der CPU aufgebaut
-  const LU = 48;
-  const LT = 18;
-  const lipPos = new Float32Array(LU * LT * 3);
-  const lipFoam = new Float32Array(LU * LT);
-  const lipThin = new Float32Array(LU * LT);
+  // Brechende Lippe (Curl): dicker Wasservorhang (Aussen- und Innenseite),
+  // wird pro Frame auf der CPU aufgebaut
+  const LU = 56;
+  const LT = 20;
+  const LR = LT * 2; // Querschnitt: aussen hin, innen zurück
+  const lipPos = new Float32Array(LU * LR * 3);
+  const lipFoam = new Float32Array(LU * LR);
+  const lipThin = new Float32Array(LU * LR);
   const lipIdx = [];
   for (let i = 0; i < LU - 1; i++) {
-    for (let j = 0; j < LT - 1; j++) {
-      const a = i * LT + j;
+    for (let j = 0; j < LR - 1; j++) {
+      const a = i * LR + j;
       const b = a + 1;
-      const c = a + LT;
+      const c = a + LR;
       const dd = c + 1;
       lipIdx.push(a, b, c, b, dd, c);
     }
@@ -290,11 +294,12 @@ export function createWater(env) {
   const group = new THREE.Group();
   group.add(far, ocean, lip);
 
-  // Lippen-Geometrie: Projektilbahn vom Kamm nach vorne-unten
+  // Lippen-Geometrie: Wurfbahn vom Kamm hoch, weit nach vorne und von oben herab
+  const outer = new Float32Array(LT * 2);
   function updateLip(ws) {
     const H = ws.H;
-    const Lc = 0.9 * H + 14; // Länge des werfenden Abschnitts vor dem Bruch
-    const uMin = -10;
+    const Lc = lipLength(H);
+    const uMin = -14;
     for (let i = 0; i < LU; i++) {
       const u = uMin + ((Lc - uMin) * i) / (LU - 1);
       const x = ws.breakX + u;
@@ -303,23 +308,45 @@ export function createWater(env) {
       // wie weit die Lippe schon geworfen ist (0..1)
       let a = 1 - Math.min(Math.max(u / Lc, 0), 1);
       a = a * a * (3 - 2 * a);
-      const collapse = u < 0 ? Math.min(-u / -uMin, 1) : 0; // hinter dem Bruch sinkt sie ein
-      const L = 0.58 * Wf;
+      const collapse = u < 0 ? Math.min(-u / -uMin, 1) : 0; // hinter dem Bruch stürzt sie ein
+      const L = 0.82 * Wf;
       const hLand = waveHeight(ws, x, L);
+      const thick = 0.11 * Hx * Math.min(1, a * 3 + 0.2);
       for (let j = 0; j < LT; j++) {
         const t = (j / (LT - 1)) * a;
         const dd = t * L;
-        let y = Hx + t * 0.28 * Hx - t * t * (1.28 * Hx - hLand);
-        y = y * (1 - collapse * 0.55);
+        let y = Hx * (1 + 0.42 * t) - t * t * (1.42 * Hx - hLand);
+        y = y * (1 - collapse * 0.6);
         const yFace = waveHeight(ws, x, dd);
-        if (y < yFace + 0.05 && j > 0) y = yFace + 0.05 * (1 - t);
-        const k3 = (i * LT + j) * 3;
-        lipPos[k3] = x;
-        lipPos[k3 + 1] = y + 0.15;
-        lipPos[k3 + 2] = ws.zc + dd - 0.3 * (1 - t);
-        const tipFoam = a > 0.02 ? Math.max(0, (t / a - 0.7) / 0.3) : 0;
-        lipFoam[i * LT + j] = Math.min(1.3, tipFoam * (0.5 + a) + collapse * 1.2 + (u < 6 ? 0.25 : 0));
-        lipThin[i * LT + j] = 0.6 + 0.4 * (1 - t);
+        if (y < yFace + 0.05 && j > 0) y = yFace + 0.05;
+        outer[j * 2] = dd;
+        outer[j * 2 + 1] = y;
+      }
+      for (let k = 0; k < LR; k++) {
+        const inner = k >= LT;
+        const j = inner ? LR - 1 - k : k;
+        const t = (j / (LT - 1)) * a;
+        let dd = outer[j * 2];
+        let y = outer[j * 2 + 1];
+        if (inner) {
+          // Innenseite: entlang der Normalen nach innen versetzt, zur Spitze hin dünner
+          const j0 = Math.max(0, j - 1), j1 = Math.min(LT - 1, j + 1);
+          const tx = outer[j1 * 2] - outer[j0 * 2];
+          const ty = outer[j1 * 2 + 1] - outer[j0 * 2 + 1];
+          const len = Math.hypot(tx, ty) || 1;
+          const th = thick * (1 - 0.75 * (j / (LT - 1)));
+          dd += (ty / len) * th;
+          y += (-tx / len) * th;
+          const yFace = waveHeight(ws, x, dd);
+          if (y < yFace + 0.02) y = yFace + 0.02;
+        }
+        const idx = i * LR + k;
+        lipPos[idx * 3] = x;
+        lipPos[idx * 3 + 1] = y + 0.1;
+        lipPos[idx * 3 + 2] = ws.zc + dd - 0.4 * (1 - t);
+        const tipFoam = a > 0.02 ? Math.max(0, (t / a - 0.72) / 0.28) : 0;
+        lipFoam[idx] = Math.min(1.4, tipFoam * (0.6 + a) + collapse * 1.3 + (u < 8 ? 0.3 : 0) + (inner ? 0 : 0.05));
+        lipThin[idx] = inner ? 0.95 : 0.55 + 0.45 * (1 - t);
       }
     }
     lipGeo.attributes.position.needsUpdate = true;
@@ -328,7 +355,8 @@ export function createWater(env) {
     lipGeo.computeVertexNormals();
   }
 
-  function update(ws, camX, camZ) {
+  // focusX: um diese x-Position wird das dichte Wellengitter gelegt (der Surfer)
+  function update(ws, focusX, camX, camZ) {
     uniforms.uH.value = ws.H;
     uniforms.uBreakX.value = ws.breakX;
     uniforms.uZc.value = ws.zc;
@@ -337,7 +365,7 @@ export function createWater(env) {
     lip.visible = !isAllBroken();
     // Gitter auf ganze Zellen einrasten, damit es nicht "schwimmt"
     const cell = (2 * xHalf) / (cols - 1);
-    uniforms.uCenterX.value = Math.round(camX / cell) * cell;
+    uniforms.uCenterX.value = Math.round(focusX / cell) * cell;
     far.position.x = camX;
     far.position.z = camZ;
     if (lip.visible) updateLip(ws);

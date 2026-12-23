@@ -36,7 +36,17 @@ export function localH(ws, x) {
 }
 
 export function frontWidth(Hx, u) {
-  return (0.9 * Hx + 6) * (1 + 1.6 * brokenAmount(u));
+  return (0.62 * Hx + 5) * (1 + 1.6 * brokenAmount(u));
+}
+
+// Länge des Abschnitts, in dem die Lippe wirft (vor dem Bruchpunkt)
+export function lipLength(H) {
+  return 1.15 * H + 20;
+}
+// Weisswasser-Breite im Rettungs-Modus
+export function wwWidth(H) {
+  const Hx = 0.4 * H;
+  return (0.62 * Hx + 5) * 2.6;
 }
 
 export function ambient(x, z, t) {
@@ -56,7 +66,7 @@ export function waveHeight(ws, x, d) {
     const s = clamp(d / Wf, 0, 1);
     return Hx * (1 - s) * (1 - s);
   }
-  const Wb = 3 * Hx + 30;
+  const Wb = 2.2 * Hx + 24;
   const q = d / Wb;
   return Hx * Math.exp(-2 * q * q);
 }
@@ -87,7 +97,7 @@ float shoulderF(float u){
   return 1.0 - 0.68 * smoothstep(0.0, 55.0, -u) - 0.3 * smoothstep(140.0, 420.0, -u);
 }
 float brokenF(float u){ if(uAllBroken > 0.5) return 1.0; return u < 0.0 ? smoothstep(0.0, 55.0, -u) : 0.0; }
-float frontW(float Hx, float u){ return (0.9 * Hx + 6.0) * (1.0 + 1.6 * brokenF(u)); }
+float frontW(float Hx, float u){ return (0.62 * Hx + 5.0) * (1.0 + 1.6 * brokenF(u)); }
 float ambientF(float x, float z, float t){
   return 0.45 * sin(0.045 * x + 0.35 * t)
        + 0.35 * sin(0.06 * z - 0.03 * x + 0.55 * t)
@@ -101,7 +111,7 @@ float waveHeightF(float x, float d){
     float s = clamp(d / Wf, 0.0, 1.0);
     return Hx * (1.0 - s) * (1.0 - s);
   }
-  float Wb = 3.0 * Hx + 30.0;
+  float Wb = 2.2 * Hx + 24.0;
   float q = d / Wb;
   return Hx * exp(-2.0 * q * q);
 }
